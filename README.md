@@ -8,7 +8,7 @@ It is made for coding agents (Claude Code, Codex and others) that run in tmux wh
 
 <p align="center"><img src="docs/screenshots/ipad-terminal.png" width="720" alt="iPad: sessions in the sidebar, the terminal beside them"></p>
 
-This is early software. It has connected to one real Mac from one real iPhone, over Tailscale. See [what is not proven](#not-proven-yet).
+This is early software: one real iPhone, one real Mac, over Tailscale. See [what was tested](#what-was-tested).
 
 | Sessions | Terminal | Connection lost |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ Nothing is sent anywhere except to your own hosts. There is no account and no an
 - A Mac or Linux host with sshd and tmux. On a Mac, turn on **System Settings > General > Sharing > Remote Login**.
 - A network both are on.
 
-A Mac set up by [fleet](https://github.com/ayush5harma/fleet) will add pairing by QR code and the state of each session through its `phone-access` command. That command is not released yet. Without it the app works, but does not know what each session is doing.
+A Mac set up by [fleet](https://github.com/ayush5harma/fleet) adds pairing by QR code and the state of each session, through its [`phone-access`](https://github.com/ayush5harma/fleet/blob/main/docs/phone-access.md) command. Without it the app works, but does not know what each session is doing.
 
 ## Set up a host
 
@@ -44,6 +44,12 @@ A Mac set up by [fleet](https://github.com/ayush5harma/fleet) will add pairing b
    ```
 
 To remove a device's access, delete its line from `~/.ssh/authorized_keys`. With fleet, use `phone-access remove-key`, because fleet writes that file.
+
+### NetBird
+
+Being signed in on both devices is not enough. Each must list the other under **Peers** in its NetBird app. The server's access rules decide that, so if one is missing, ask whoever runs the server. The app cannot change it.
+
+If you add a network after pairing, pair again: the link carries only the networks that gave the Mac an address when it was made.
 
 ## Good to know
 
@@ -63,14 +69,24 @@ There is no App Store version. There are two ways, and both sign the app with yo
 3. In the FleetRemote target, under Signing & Capabilities, choose your team. If Xcode says the bundle identifier is taken, change it to one of your own.
 4. Connect the device, choose it as the destination and run.
 
-**Sideload the unsigned app.** `scripts/build-ipa.sh` writes an unsigned `.ipa` to `build/`. Open it in a sideloading tool such as AltStore or Sideloadly, which signs and installs it.
+**Sideload the unsigned app.** Download the `.ipa` from the [latest release](https://github.com/ayush5harma/fleet-remote/releases/latest), or make it with `scripts/build-ipa.sh`. Open it in a sideloading tool such as AltStore or Sideloadly, which signs and installs it.
 
 The first time, iOS may ask you to turn on **Settings > Privacy & Security > Developer Mode**, and to trust your certificate under **Settings > General > VPN & Device Management**. An app signed with a free account stops opening after seven days; install it again to renew it.
 
-## Not proven yet
+## What was tested
 
-- On a real iPhone, the app made its key in the Secure Enclave, was paired by scanning the code, and attached to a session over Tailscale. Still untried there: NetBird, a hardware keyboard, and a change of network during a session. It has not run on a real iPad.
-- The tests and the app's walkthrough use a stand-in for `phone-access`, `scripts/fake-phone-access`. Both were also run once against a development copy of the real command (package tests, and the walkthrough on iPad).
+**On a real iPhone**, on 28 December 2026, against a Mac with fleet's `phone-access`, over Tailscale:
+
+- pairing by scanning the code
+- the screen for a key the Mac does not accept yet, then adding the key on the Mac
+- logging in with the key in the Secure Enclave
+- attaching to a session
+
+**Only in the simulator:** the iPad layout, and attaching again after the network drops.
+
+**Only in automated tests:** a changed host key, and a host without `phone-access`.
+
+**Not at all:** a real iPad, NetBird from device to device, a hardware keyboard, and a Linux host.
 
 ## More
 

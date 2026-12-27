@@ -1,9 +1,9 @@
 # Between the app and the host
 
 This is the contract with [fleet](https://github.com/ayush5harma/fleet)'s
-`phone-access` command. That command is not released yet; this page follows the
-version of 2026-12-28 on its development branch. In the code the contract lives
-in two files: `PairingLink.swift` and `HostContract.swift`.
+[`phone-access`](https://github.com/ayush5harma/fleet/blob/main/docs/phone-access.md)
+command, in its version of 2026-12-28. In the code the contract lives in two
+files: `PairingLink.swift` and `HostContract.swift`.
 
 To run the package's tests against the real command instead of the stand-in,
 give the path of its script. It is pointed at a throwaway tmux server:
