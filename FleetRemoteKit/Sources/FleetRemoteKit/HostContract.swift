@@ -19,14 +19,107 @@ public enum HostContract {
         )
     }
 
-    static func attachWithPhoneAccess(_ pane: String) -> String {
-        shell("exec phone-access attach \(quote(pane))")
+    static func attachWithPhoneAccess(_ pane: String, fullScreen: Bool) -> String {
+        attach(pane, running: "phone-access attach \(quote(pane))", fullScreen: fullScreen, socket: nil)
     }
 
-    static func attachWithTmux(_ pane: String, socket: String?) -> String {
+    static func attachWithTmux(_ pane: String, fullScreen: Bool, socket: String?) -> String {
         // Given a pane id, attach-session opens its session with that pane's
         // window in front (measured on tmux 3.8).
-        shell("exec \(tmux(socket)) attach-session -t \(quote(pane))")
+        attach(
+            pane, running: "\(tmux(socket)) attach-session -t \(quote(pane))", fullScreen: fullScreen, socket: socket)
+    }
+
+    /// Window options that say which attachment is the app's latest and that the
+    /// app, not someone at the host, zoomed the window.
+    private static let attachedBy = "@fleet_remote_attached", zoomedHere = "@fleet_remote_zoomed"
+
+    /// The zoom is made before attaching, so that the other panes never flash
+    /// by, and undone here on the host, so that the layout comes back however
+    /// the attachment ends: the app may be killed or the network gone, and then
+    /// nothing could be sent. The shell's process number marks the attachment:
+    /// one that ends late must not undo the zoom of the one that replaced it.
+    private static func attach(_ pane: String, running command: String, fullScreen: Bool, socket: String?) -> String {
+        let begin = tmuxCommands(
+            [["set-option", "-w", "-t", pane, attachedBy, "<pid>"]] + (fullScreen ? showOnly(pane) : [])
+                + [["display-message", "-p", "-t", pane, "#{window_id}"]], socket: socket)
+        // The window's own id, because the pane may be gone by then.
+        let end = tmuxCommands(
+            [
+                [
+                    "if-shell", "-F", "-t", "<window>",
+                    "#{&&:#{==:#{\(attachedBy)},<pid>},#{&&:#{window_zoomed_flag},#{==:#{\(zoomedHere)},1}}}",
+                    "resize-pane -Z -t <window>",
+                ],
+                [
+                    "if-shell", "-F", "-t", "<window>", "#{==:#{\(attachedBy)},<pid>}",
+                    "set-option -wu -t <window> \(zoomedHere) ; set-option -wu -t <window> \(attachedBy)",
+                ],
+            ], socket: socket)
+        // Both words are filled in by the shell on the host, from its own number
+        // and from tmux's answer.
+        func filled(_ text: String) -> String {
+            text.replacingOccurrences(of: "<pid>", with: "'\"$$\"'").replacingOccurrences(of: "<window>", with: "'\"$window\"'")
+        }
+        return shell(
+            """
+            window=$(\(filled(begin)) 2>/dev/null </dev/null)
+            trap : HUP TERM
+            \(command)
+            status=$?
+            [ -z "$window" ] || \(filled(end)) >/dev/null 2>&1 </dev/null
+            exit $status
+            """)
+    }
+
+    // MARK: Panes
+
+    /// - Parameter pane: a checked id. It is the only part that is not fixed.
+    static func control(_ control: PaneControl, pane: String, socket: String?) -> String {
+        let act: [[String]] =
+            switch control {
+            // Someone at the host zoomed out: the next zoom is not the app's.
+            case .look:
+                [["if-shell", "-F", "-t", pane, "#{==:#{window_zoomed_flag},0}", "set-option -wu -t \(pane) \(zoomedHere)"]]
+            case .showOnly: showOnly(pane)
+            case .showAll:
+                [
+                    ["if-shell", "-F", "-t", pane, "#{window_zoomed_flag}", "resize-pane -Z -t \(pane)"],
+                    ["set-option", "-wu", "-t", pane, zoomedHere],
+                ]
+            // -Z keeps the zoom, which moving to another pane ends otherwise.
+            case .select: [["select-pane", "-Z", "-t", pane]]
+            case .leaveScrollback:
+                [["if-shell", "-F", "-t", pane, "#{pane_in_mode}", "send-keys -X -t \(pane) cancel"]]
+            }
+        let look = ["list-panes", "-t", pane, "-F", "#{pane_id} #{pane_active} #{window_zoomed_flag}"]
+        return shell("exec " + tmuxCommands(act + [look], socket: socket))
+    }
+
+    /// `resize-pane -Z` toggles, and on a window zoomed on another pane it zooms
+    /// out, so the pane is selected first and the window looked at.
+    private static func showOnly(_ pane: String) -> [[String]] {
+        [
+            ["select-pane", "-Z", "-t", pane],
+            [
+                "if-shell", "-F", "-t", pane, "#{&&:#{!=:#{window_panes},1},#{==:#{window_zoomed_flag},0}}",
+                "resize-pane -Z -t \(pane) ; set-option -w -t \(pane) \(zoomedHere) 1",
+            ],
+        ]
+    }
+
+    /// Several commands in one call: tmux runs them without letting another
+    /// client in between.
+    private static func tmuxCommands(_ commands: [[String]], socket: String?) -> String {
+        tmux(socket) + " " + commands.map { $0.map(quote).joined(separator: " ") }.joined(separator: " ';' ")
+    }
+
+    static func parseWindow(_ text: String) -> WindowPanes? {
+        let rows = text.split(whereSeparator: \.isNewline).map { $0.split(separator: " ").map(String.init) }
+        guard !rows.isEmpty, rows.allSatisfy({ $0.count == 3 && RemotePane.isValidID($0[0]) }),
+            let active = rows.first(where: { $0[1] == "1" })
+        else { return nil }
+        return WindowPanes(panes: rows.map { $0[0] }, active: active[0], isZoomed: active[2] == "1")
     }
 
     /// Asks nothing of the host except to answer.

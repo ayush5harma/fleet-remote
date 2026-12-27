@@ -121,7 +121,7 @@ final class TerminalController {
         while !Task.isCancelled {
             do {
                 guard let client = host.client else { throw SSHFailure.closed }
-                let terminal = try await client.attach(to: route.pane, source: route.source, size: size)
+                let terminal = try await client.attach(to: route.pane, source: route.source, fullScreen: true, size: size)
                 guard !Task.isCancelled else { return await terminal.close() }
                 // Modes left on by the lost connection, such as mouse reports,
                 // would garble the new one.

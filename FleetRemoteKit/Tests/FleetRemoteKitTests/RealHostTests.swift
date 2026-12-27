@@ -132,7 +132,7 @@
             #expect(pane.sessionName == "scratch")
 
             let terminal = try await client.attach(
-                to: pane.id, source: listing.source, size: TerminalSize(columns: 90, rows: 30))
+                to: pane.id, source: listing.source, fullScreen: true, size: TerminalSize(columns: 90, rows: 30))
             // The arithmetic is done by the remote shell, so the answer cannot be
             // the echo of what was typed.
             try await terminal.send(Array("echo answer-$((6*7)) é\r".utf8))
@@ -161,18 +161,181 @@
             let pane = try #require(try await client.sessions().panes.first)
             let size = TerminalSize(columns: 80, rows: 24)
 
-            let detached = try await client.attach(to: pane.id, source: .tmux, size: size)
+            let detached = try await client.attach(to: pane.id, source: .tmux, fullScreen: true, size: size)
             try await detached.send([0x02, UInt8(ascii: "d")])
             try await withTimeout(.seconds(10)) { for try await _ in detached.output {} }
             #expect(detached.exitStatus == 0)
 
-            let dropped = try await client.attach(to: pane.id, source: .tmux, size: size)
+            let dropped = try await client.attach(to: pane.id, source: .tmux, fullScreen: true, size: size)
             await client.disconnect()
             await #expect(throws: SSHFailure.closed) {
                 try await withTimeout(.seconds(10)) { for try await _ in dropped.output {} }
             }
             #expect(dropped.exitStatus == nil)
             #expect(try await client.sessions().panes.count == 1, "the next use connects again")
+        }
+
+        // MARK: Panes
+
+        /// Four panes side by side, as someone at the host arranged them.
+        private func fourPanes(_ scratch: ScratchHost) throws -> [String] {
+            for _ in 0..<3 {
+                try scratch.tmux("split-window", "-t", "scratch", "/bin/sh")
+                try scratch.tmux("select-layout", "-t", "scratch", "tiled")
+            }
+            return try scratch.tmux("list-panes", "-t", "scratch", "-F", "#{pane_id}").split(separator: "\n").map(String.init)
+        }
+
+        private func layout(_ scratch: ScratchHost) throws -> String {
+            try scratch.tmux("display-message", "-p", "-t", "scratch", "#{window_zoomed_flag} #{pane_id}")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        /// What the host does by itself takes a moment.
+        private func expectLayout(_ expected: String, _ scratch: ScratchHost, _ comment: Comment) async throws {
+            for _ in 0..<50 where try layout(scratch) != expected { try await Task.sleep(for: .milliseconds(100)) }
+            #expect(try layout(scratch) == expected, comment)
+        }
+
+        private let size = TerminalSize(columns: 53, rows: 40)
+
+        @Test(arguments: [false, true]) func aPaneOpensFullScreenAndTheLayoutComesBack(phoneAccess: Bool) async throws {
+            guard let scratch = try ScratchHost(phoneAccess: phoneAccess) else { return }
+            let panes = try fourPanes(scratch)
+            let client = scratch.client()
+            let source = try await client.sessions().source
+            #expect(source == (phoneAccess ? .phoneAccess : .tmux))
+
+            let terminal = try await client.attach(to: panes[1], source: source, fullScreen: true, size: size)
+            try await terminal.send(Array("echo answer-$((6*7))\r".utf8))
+            _ = try await read(terminal, until: "answer-42")
+            #expect(try layout(scratch) == "1 \(panes[1])")
+
+            // The bar's controls, while attached.
+            var window = try await client.control(.select, pane: panes[2])
+            #expect(window == WindowPanes(panes: panes, active: panes[2], isZoomed: true))
+            window = try await client.control(.showAll, pane: panes[2])
+            #expect(window == WindowPanes(panes: panes, active: panes[2], isZoomed: false))
+            #expect(try await client.control(.showAll, pane: panes[2]) == window, "asking twice does not zoom in")
+            window = try await client.control(.showOnly, pane: panes[3])
+            #expect(window == WindowPanes(panes: panes, active: panes[3], isZoomed: true))
+            #expect(try await client.control(.showOnly, pane: panes[3]) == window, "asking twice does not zoom out")
+            #expect(try layout(scratch) == "1 \(panes[3])")
+
+            await terminal.close()
+            try await expectLayout("0 \(panes[3])", scratch, "leaving the terminal")
+            #expect(try scratch.tmux("show-options", "-w", "-t", "scratch") == "", "no mark is left on the window")
+            await client.disconnect()
+        }
+
+        @Test func theLayoutComesBackWhenTheConnectionDies() async throws {
+            guard let scratch = try ScratchHost(phoneAccess: false) else { return }
+            let panes = try fourPanes(scratch)
+            let client = scratch.client()
+            let terminal = try await client.attach(to: panes[0], source: .tmux, fullScreen: true, size: size)
+            _ = try await read(terminal, until: "$")
+            #expect(try layout(scratch) == "1 \(panes[0])")
+            // What an app that iOS killed looks like: nothing is said, the
+            // connection just ends.
+            await client.disconnect()
+            try await expectLayout("0 \(panes[0])", scratch, "after the connection ended")
+        }
+
+        @Test func aZoomMadeAtTheHostIsLeftAlone() async throws {
+            guard let scratch = try ScratchHost(phoneAccess: false) else { return }
+            let panes = try fourPanes(scratch)
+            try scratch.tmux("resize-pane", "-Z", "-t", panes[1])
+            let client = scratch.client()
+            let terminal = try await client.attach(to: panes[2], source: .tmux, fullScreen: true, size: size)
+            _ = try await read(terminal, until: "$")
+            #expect(try layout(scratch) == "1 \(panes[2])", "still zoomed, on the pane that was opened")
+            await terminal.close()
+            for _ in 0..<50 where try scratch.tmux("list-clients") != "" { try await Task.sleep(for: .milliseconds(100)) }
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(try layout(scratch) == "1 \(panes[2])")
+            await client.disconnect()
+        }
+
+        @Test func aLateGoodbyeDoesNotUndoTheNextZoom() async throws {
+            guard let scratch = try ScratchHost(phoneAccess: false) else { return }
+            let panes = try fourPanes(scratch)
+            let (old, new) = (scratch.client(), scratch.client())
+            let first = try await old.attach(to: panes[0], source: .tmux, fullScreen: true, size: size)
+            _ = try await read(first, until: "$")
+            let second = try await new.attach(to: panes[0], source: .tmux, fullScreen: true, size: size)
+            _ = try await read(second, until: "$")
+            await old.disconnect()
+            for _ in 0..<50 where try scratch.tmux("list-clients").split(separator: "\n").count != 1 {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(try layout(scratch) == "1 \(panes[0])", "the second one is still attached")
+            await second.close()
+            try await expectLayout("0 \(panes[0])", scratch, "after the last one left")
+            await new.disconnect()
+        }
+
+        @Test func aLonePaneOrASettingThatIsOffChangesNothing() async throws {
+            guard let scratch = try ScratchHost(phoneAccess: false) else { return }
+            let client = scratch.client()
+            let lone = try #require(try await client.sessions().panes.first?.id)
+            let alone = try await client.attach(to: lone, source: .tmux, fullScreen: true, size: size)
+            _ = try await read(alone, until: "$")
+            #expect(try layout(scratch) == "0 \(lone)")
+            await alone.close()
+
+            let panes = try fourPanes(scratch)
+            let terminal = try await client.attach(to: panes[1], source: .tmux, fullScreen: false, size: size)
+            _ = try await read(terminal, until: "$")
+            #expect(try layout(scratch) == "0 \(panes[1])")
+            // Zoomed later with the button, it is still the app's to undo.
+            _ = try await client.control(.showOnly, pane: panes[1])
+            #expect(try layout(scratch) == "1 \(panes[1])")
+            await terminal.close()
+            try await expectLayout("0 \(panes[1])", scratch, "after leaving")
+            await client.disconnect()
+        }
+
+        @Test func thePaneMayCloseWhileItIsShown() async throws {
+            guard let scratch = try ScratchHost(phoneAccess: false) else { return }
+            let panes = try fourPanes(scratch)
+            let client = scratch.client()
+            let terminal = try await client.attach(to: panes[0], source: .tmux, fullScreen: true, size: size)
+            _ = try await read(terminal, until: "$")
+            try scratch.tmux("kill-pane", "-t", panes[0])
+            await #expect(throws: HostClient.Failure.paneNotFound) { try await client.control(.look, pane: panes[0]) }
+            #expect(try await client.control(.showOnly, pane: panes[1]).isZoomed)
+            await terminal.close()
+            try await expectLayout("0 \(panes[1])", scratch, "the window is found without the pane")
+            await client.disconnect()
+        }
+
+        /// Scrolling with a finger starts copy mode, where the letters of a
+        /// message are commands.
+        @Test func aMessageReachesTheProgramAfterScrolling() async throws {
+            guard let scratch = try ScratchHost(phoneAccess: false) else { return }
+            let client = scratch.client()
+            let pane = try #require(try await client.sessions().panes.first?.id)
+            let terminal = try await client.attach(to: pane, source: .tmux, fullScreen: true, size: size)
+            _ = try await read(terminal, until: "$")
+            // Prints the bytes it gets, and asks for pastes to be marked.
+            let program = scratch.directory.appending(path: "program")
+            let bytes = scratch.directory.appending(path: "bytes")
+            try "printf '\\033[?2004h'; stty raw -echo; echo ready; head -c 21 >'\(bytes.path)'; stty sane; echo finished\n"
+                .write(to: program, atomically: true, encoding: .utf8)
+            try await terminal.send(Array(". '\(program.path)'\r".utf8))
+            _ = try await read(terminal, until: "ready")
+
+            try scratch.tmux("copy-mode", "-t", pane)
+            _ = try await client.control(.leaveScrollback, pane: pane)
+            #expect(try scratch.tmux("display-message", "-p", "-t", pane, "#{pane_in_mode}") == "0\n")
+            _ = try await client.control(.leaveScrollback, pane: pane)
+            try await terminal.send(ComposedMessage("one\nqtwo")!.text)
+            try await terminal.send(ComposedMessage.submit)
+            _ = try await read(terminal, until: "finished")
+            #expect(try String(contentsOf: bytes, encoding: .utf8) == "\u{1B}[200~one\rqtwo\u{1B}[201~\r")
+            await terminal.close()
+            await client.disconnect()
         }
 
         @Test func aConnectionThatWentSilentIsNoticedInTime() async throws {

@@ -1,0 +1,82 @@
+import Foundation
+
+/// The keys a phone keyboard lacks, as a terminal sends them. The arrows are not
+/// here: what they send depends on a mode the terminal view keeps track of.
+public enum TerminalKey: Hashable, Sendable {
+    case escape, tab, shiftTab, `return`, interrupt
+    /// One character of an answer, without Return: a menu acts on the key itself.
+    case character(Character)
+
+    public var bytes: [UInt8] {
+        switch self {
+        case .escape: [0x1B]
+        case .tab: [0x09]
+        case .shiftTab: [0x1B, 0x5B, 0x5A]
+        case .return: [0x0D]
+        case .interrupt: [0x03]
+        case .character(let character): Array(String(character).utf8)
+        }
+    }
+
+    /// What Control and `character` send together, for the characters it is
+    /// defined for.
+    public static func control(_ character: Character) -> [UInt8]? {
+        guard let ascii = character.asciiValue else { return nil }
+        switch ascii {
+        case UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "@")...UInt8(ascii: "_"): return [ascii & 0x1F]
+        case UInt8(ascii: " "): return [0]
+        case UInt8(ascii: "?"): return [0x7F]
+        default: return nil
+        }
+    }
+}
+
+/// A message written in the text field, on its way into a pane.
+public struct ComposedMessage: Hashable, Sendable {
+    public let text: [UInt8]
+    /// Sent on its own a moment later: a program that gets Return in one piece
+    /// with the text takes it for part of a paste and waits for more.
+    public static let submit = TerminalKey.return.bytes
+
+    /// `nil` when there is nothing to send.
+    public init?(_ message: String) {
+        let lines = message.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        // Control characters could end the paste early or press keys that
+        // nobody saw. Text pasted into the field can hold them.
+        let kept = String(
+            String.UnicodeScalarView(
+                lines.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control }))
+        // Return follows anyway, and dictation likes to end with a space.
+        let trimmed = kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        // Marked as one paste, or the first line break would submit the message
+        // and a tab would complete a word. One plain line is typed, so that
+        // programs see what they see from a keyboard.
+        if trimmed.contains(where: { $0 == "\n" || $0 == "\t" }) {
+            let content = trimmed.replacingOccurrences(of: "\n", with: "\r")
+            text = Array("\u{1B}[200~\(content)\u{1B}[201~".utf8)
+        } else {
+            text = Array(trimmed.utf8)
+        }
+    }
+}
+
+/// How the user writes into a pane.
+public enum InputMode: String, Hashable, Sendable {
+    /// A text field with autocorrection and dictation; sending adds Return.
+    case composer
+    /// Every key goes to the pane as it is pressed.
+    case keys
+
+    /// The last choice on this host wins. Without one, agents get messages and
+    /// everything else gets keys.
+    public static func initial(for pane: RemotePane?, remembered: InputMode?) -> InputMode {
+        remembered ?? (pane?.runsAgent == true ? .composer : .keys)
+    }
+}
+
+extension RemotePane {
+    /// Only agents report a state. A host without `phone-access` reports none,
+    /// but names the program.
+    public var runsAgent: Bool { state != .unknown || command == "claude" }
+}

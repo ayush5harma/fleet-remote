@@ -32,17 +32,25 @@ start)
   printf '%s\n' "$key" >"$dir/authorized_keys"
   chmod 600 "$dir/authorized_keys"
 
-  force=
+  # Every `tmux` a test runs here lands on the scratch server, whether or not it
+  # names the socket: pane ids are small numbers that exist on the live one too.
+  mkdir -p "$dir/bin"
+  printf '#!/bin/sh\nexec "%s" -L "%s" "$@"\n' "$(command -v tmux)" "$socket" >"$dir/bin/tmux"
+  chmod +x "$dir/bin/tmux"
+  cat >"$dir/run-command" <<EOF
+#!/bin/sh
+PATH="$dir/bin:\$PATH"; export PATH
+FLEET_REMOTE_TEST_SOCKET=$socket; export FLEET_REMOTE_TEST_SOCKET
+exec /bin/sh -c "\$SSH_ORIGINAL_COMMAND"
+EOF
+  chmod +x "$dir/run-command"
+
   if [ "${4:-}" = --phone-access ]; then
-    mkdir -p "$dir/bin"
     if [ -n "${FLEET_REMOTE_PHONE_ACCESS:-}" ]; then
-      # The real command uses tmux's default socket and would start the login
-      # session's server; a test may touch neither.
-      printf '#!/bin/sh\nexec tmux -L "%s" "$@"\n' "$socket" >"$dir/bin/tmux-scratch"
-      chmod +x "$dir/bin/tmux-scratch"
+      # The real command would start the login session's server; a test may not.
       cat >"$dir/bin/phone-access" <<EOF
 #!/bin/sh
-TMUX_BIN="$dir/bin/tmux-scratch" TMUX_GUI_SERVER_BIN=/usr/bin/true SC_PATHS_ENV=/dev/null
+TMUX_BIN="$dir/bin/tmux" TMUX_GUI_SERVER_BIN=/usr/bin/true SC_PATHS_ENV=/dev/null
 export TMUX_BIN TMUX_GUI_SERVER_BIN SC_PATHS_ENV
 exec bash "$FLEET_REMOTE_PHONE_ACCESS" "\$@"
 EOF
@@ -50,14 +58,6 @@ EOF
       cp "$here/fake-phone-access" "$dir/bin/phone-access"
     fi
     chmod +x "$dir/bin/phone-access"
-    cat >"$dir/with-phone-access" <<EOF
-#!/bin/sh
-PATH="$dir/bin:\$PATH"; export PATH
-FLEET_REMOTE_TEST_SOCKET=$socket; export FLEET_REMOTE_TEST_SOCKET
-exec /bin/sh -c "\$SSH_ORIGINAL_COMMAND"
-EOF
-    chmod +x "$dir/with-phone-access"
-    force="ForceCommand $dir/with-phone-access"
   fi
 
   for _ in 1 2 3 4 5; do
@@ -74,7 +74,7 @@ KbdInteractiveAuthentication no
 UsePAM no
 # The scratch directory is under a group-writable temporary directory.
 StrictModes no
-$force
+ForceCommand $dir/run-command
 EOF
     nohup "$sshd" -D -e -f "$dir/sshd_config" >"$dir/sshd.log" 2>&1 </dev/null &
     pid=$!

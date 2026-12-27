@@ -149,7 +149,7 @@ struct SessionTests {
         let connection = FakeConnection { _ in CommandResult(status: 0, output: Data()) }
         let client = HostClient(host: .example, connector: FakeConnector(connection))
         await #expect(throws: SSHFailure.requestRefused) {
-            _ = try await client.attach(to: "%1'; id; '", source: .tmux, size: TerminalSize(columns: 80, rows: 24))
+            _ = try await client.attach(to: "%1'; id; '", source: .tmux, fullScreen: true, size: TerminalSize(columns: 80, rows: 24))
         }
         #expect(connection.commands.isEmpty)
     }

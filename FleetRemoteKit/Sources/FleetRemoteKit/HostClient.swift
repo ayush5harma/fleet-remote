@@ -36,12 +36,14 @@ public actor HostClient {
         case noTmux
         case listingFailed(String)
         case listingTooSlow
+        case paneNotFound
 
         public var errorDescription: String? {
             switch self {
             case .noTmux: "tmux is not installed on this host, or not where the app looks for it."
             case .listingFailed(let detail): "The host could not list its sessions: \(detail)"
             case .listingTooSlow: "The host is connected but takes too long to list its sessions."
+            case .paneNotFound: "tmux could not do that. The pane may be gone."
             }
         }
     }
@@ -68,16 +70,28 @@ public actor HostClient {
         }
     }
 
-    public func attach(to pane: RemotePane.ID, source: SessionListing.Source, size: TerminalSize) async throws
-        -> any SSHTerminal
-    {
+    /// - Parameter fullScreen: zoom the pane, unless its window is zoomed or has
+    ///   only one. The host undoes that when the terminal ends.
+    public func attach(
+        to pane: RemotePane.ID, source: SessionListing.Source, fullScreen: Bool, size: TerminalSize
+    ) async throws -> any SSHTerminal {
         guard RemotePane.isValidID(pane) else { throw SSHFailure.requestRefused }
         let command =
             switch source {
-            case .phoneAccess: HostContract.attachWithPhoneAccess(pane)
-            case .tmux: HostContract.attachWithTmux(pane, socket: host.tmuxSocket)
+            case .phoneAccess: HostContract.attachWithPhoneAccess(pane, fullScreen: fullScreen)
+            case .tmux: HostContract.attachWithTmux(pane, fullScreen: fullScreen, socket: host.tmuxSocket)
             }
         return try await withConnection { try await $0.openTerminal(running: command, size: size) }
+    }
+
+    /// On the terminal's connection, but beside it: never as keys typed into it.
+    /// - Returns: the window as it is afterwards.
+    public func control(_ control: PaneControl, pane: RemotePane.ID) async throws -> WindowPanes {
+        guard RemotePane.isValidID(pane) else { throw SSHFailure.requestRefused }
+        let result = try await run(HostContract.control(control, pane: pane, socket: host.tmuxSocket))
+        guard result.status == 0, let window = HostContract.parseWindow(String(decoding: result.output, as: UTF8.self))
+        else { throw Failure.paneNotFound }
+        return window
     }
 
     /// Whether the connection still carries data. A phone that changed network
