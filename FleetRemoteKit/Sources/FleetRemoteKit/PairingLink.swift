@@ -54,7 +54,8 @@ public struct PairingLink: Hashable, Sendable {
         // Unknown names are skipped so that a newer Mac can add fields without
         // breaking the app that is already on the phone.
         var fields: [String: [String]] = [:]
-        for item in components.queryItems ?? [] {
+        let items = components.queryItems ?? []
+        for item in items {
             fields[item.name, default: []].append(item.value ?? "")
         }
         func single(_ key: String, called label: String) throws(Failure) -> String? {
@@ -79,45 +80,32 @@ public struct PairingLink: Hashable, Sendable {
         }
 
         var addresses: [HostAddress] = []
-        // `addr` first: an address works even where the network's DNS does not.
-        for value in (fields["addr"] ?? []) + (fields["dns"] ?? []) {
-            let parts = value.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
-            let network = parts.count == 2 ? String(parts[0]) : "other"
-            let host = String(parts[parts.count - 1])
-            guard HostAddress.isValidHost(host), Self.isValidNetwork(network) else { throw .invalid("address") }
-            let address = HostAddress(host: host, network: NetworkKind(network))
-            if !addresses.contains(address) { addresses.append(address) }
+        // Addresses first: they work even where the network's DNS does not.
+        for suffix in [".address", ".dnsName"] {
+            for item in items where item.name.hasSuffix(suffix) {
+                let network = String(item.name.dropLast(suffix.count))
+                guard Self.isValidNetwork(network) else { continue }
+                let host = item.value ?? ""
+                guard HostAddress.isValidHost(host) else { throw .invalid("address") }
+                let address = HostAddress(host: host, network: NetworkKind(network))
+                if !addresses.contains(address) { addresses.append(address) }
+            }
         }
         guard !addresses.isEmpty else { throw .missing("address") }
         guard addresses.count <= Self.maximumAddresses else { throw .invalid("number of addresses") }
 
         var keys: [HostKeyFingerprint] = []
         // Some encoders turn `+` into a space; a fingerprint never has one.
-        for value in (fields["key"] ?? []).map({ $0.replacingOccurrences(of: " ", with: "+") }) {
+        for value in (fields["hostkey"] ?? []).map({ $0.replacingOccurrences(of: " ", with: "+") }) {
             guard let key = HostKeyFingerprint(value) else { throw .invalid("host key fingerprint") }
             if !keys.contains(key) { keys.append(key) }
         }
         guard !keys.isEmpty else { throw .missing("host key fingerprint") }
         guard keys.count <= Self.maximumKeys else { throw .invalid("number of host keys") }
 
-        let name = Self.cleanName(try single("name", called: "name") ?? "")
+        let name = Self.cleanName(try single("host", called: "name") ?? "")
         self.init(
             name: name.isEmpty ? addresses[0].host : name, user: user, port: port, addresses: addresses, hostKeys: keys)
-    }
-
-    /// The link for these values; tests and the Mac side both follow it.
-    public var url: URL? {
-        var components = URLComponents()
-        components.scheme = Self.scheme
-        components.host = "pair"
-        components.queryItems =
-            [
-                URLQueryItem(name: "v", value: "1"), URLQueryItem(name: "name", value: name),
-                URLQueryItem(name: "user", value: user), URLQueryItem(name: "port", value: String(port)),
-            ]
-            + addresses.map { URLQueryItem(name: "addr", value: "\($0.network.identifier),\($0.host)") }
-            + hostKeys.map { URLQueryItem(name: "key", value: $0.description) }
-        return components.url
     }
 
     public func makeHost() -> RemoteHost {
@@ -125,7 +113,7 @@ public struct PairingLink: Hashable, Sendable {
     }
 
     private static func isValidNetwork(_ name: String) -> Bool {
-        name.utf8.count <= 32
+        (1...32).contains(name.utf8.count)
             && name.unicodeScalars.allSatisfy { $0.isASCII && ($0.properties.isAlphabetic || "0123456789-_".unicodeScalars.contains($0)) }
     }
 

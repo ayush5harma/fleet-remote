@@ -100,7 +100,7 @@
             guard let scratch = try ScratchHost(phoneAccess: phoneAccess) else { return }
             let title = #"café "q" \ 🚀 4/6"#
             try scratch.tmux("select-pane", "-t", "scratch", "-T", title)
-            try scratch.tmux("set-option", "-p", "-t", "scratch", "@state", "needs-you")
+            try scratch.tmux("set-option", "-p", "-t", "scratch", "@fleet_state", "needs-you")
             try scratch.tmux("new-window", "-t", "scratch", "/bin/sh")
 
             let client = scratch.client()

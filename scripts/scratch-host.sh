@@ -9,7 +9,8 @@
 #   scratch-host.sh stop DIR
 #
 # start prints port=, user=, fingerprint= and socket= lines. With
-# --phone-access the host also answers `phone-access` (scripts/fake-phone-access).
+# --phone-access the host also answers `phone-access`: scripts/fake-phone-access,
+# or fleet's real one when FLEET_REMOTE_PHONE_ACCESS is the path of its script.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -34,7 +35,20 @@ start)
   force=
   if [ "${4:-}" = --phone-access ]; then
     mkdir -p "$dir/bin"
-    cp "$here/fake-phone-access" "$dir/bin/phone-access"
+    if [ -n "${FLEET_REMOTE_PHONE_ACCESS:-}" ]; then
+      # The real command uses tmux's default socket and would start the login
+      # session's server; a test may touch neither.
+      printf '#!/bin/sh\nexec tmux -L "%s" "$@"\n' "$socket" >"$dir/bin/tmux-scratch"
+      chmod +x "$dir/bin/tmux-scratch"
+      cat >"$dir/bin/phone-access" <<EOF
+#!/bin/sh
+TMUX_BIN="$dir/bin/tmux-scratch" TMUX_GUI_SERVER_BIN=/usr/bin/true SC_PATHS_ENV=/dev/null
+export TMUX_BIN TMUX_GUI_SERVER_BIN SC_PATHS_ENV
+exec bash "$FLEET_REMOTE_PHONE_ACCESS" "\$@"
+EOF
+    else
+      cp "$here/fake-phone-access" "$dir/bin/phone-access"
+    fi
     chmod +x "$dir/bin/phone-access"
     cat >"$dir/with-phone-access" <<EOF
 #!/bin/sh

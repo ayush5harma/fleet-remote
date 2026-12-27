@@ -27,7 +27,7 @@ guaranteed response time.
 
 - Someone who holds your unlocked device. The app has no lock of its own, so
   they can use your sessions. Remove the device's line from
-  `~/.ssh/authorized_keys` if you lose it.
+  `~/.ssh/authorized_keys` if you lose it (with fleet, `phone-access remove-key`).
 - A host key you confirm without comparing it.
 - Someone who records the traffic today and has a quantum computer later: the SSH
   library has no post-quantum key exchange yet. The private network encrypts the

@@ -41,7 +41,7 @@ EOF
 pane() { # window name, title, state
   tm new-window -t work -n "$1" -e BASH_SILENCE_DEPRECATION_WARNING=1 "$scratch/bin/claude --noprofile --rcfile $scratch/demo -i"
   tm select-pane -t "work:$1" -T "$2"
-  tm set-option -p -t "work:$1" @state "$3"
+  tm set-option -p -t "work:$1" @fleet_state "$3"
 }
 tm set-option -g status-right "" \; set-option -g default-shell /bin/sh \; set-option -g allow-rename off
 tm new-session -d -s work -n shell /bin/sh

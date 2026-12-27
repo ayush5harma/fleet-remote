@@ -53,7 +53,7 @@ struct DeviceKeyView: View {
             Text("Public key")
         } footer: {
             Text(
-                "On a Mac set up by fleet, run `phone-access add-key` and paste this. On any other host, add it as one line to `~/.ssh/authorized_keys`."
+                "On a Mac set up by fleet, run `phone-access add-key`, paste this and do the step it prints. On any other host, add it as one line to `~/.ssh/authorized_keys`."
             )
         }
         Section {

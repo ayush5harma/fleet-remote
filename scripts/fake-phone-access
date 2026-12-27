@@ -4,7 +4,7 @@
 It answers `sessions --json` and `attach TARGET` as docs/pairing.md describes,
 for the scratch tmux socket only, so the app's use of the contract can be
 tested before (and without) the real command. A pane's state is read from the
-tmux user option @state, which the tests and screenshots set.
+tmux user option @fleet_state, which the tests and screenshots set.
 """
 import json
 import os
@@ -16,7 +16,7 @@ TMUX = ["tmux", "-u", "-L", SOCKET]
 SEPARATOR = "<|fr|>"
 FIELDS = [
     "session_id", "session_attached", "window_index", "window_activity", "pane_id", "pane_width", "pane_height",
-    "@state", "pane_current_command", "session_name", "window_name", "pane_title",
+    "@fleet_state", "pane_current_command", "session_name", "window_name", "pane_title",
 ]
 
 
@@ -35,7 +35,7 @@ def sessions():
             "index": int(row["window_index"]), "name": row["window_name"], "panes": []})
         window["panes"].append({
             "id": row["pane_id"], "title": row["pane_title"], "command": row["pane_current_command"],
-            "state": row["@state"], "activity": int(row["window_activity"]), "width": int(row["pane_width"]),
+            "state": row["@fleet_state"], "activity": int(row["window_activity"]), "width": int(row["pane_width"]),
             "height": int(row["pane_height"])})
     for session in found.values():
         session["windows"] = list(session["windows"].values())

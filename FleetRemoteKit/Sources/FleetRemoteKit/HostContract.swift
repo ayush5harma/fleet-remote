@@ -67,13 +67,17 @@ public enum HostContract {
         } catch {
             throw UnreadableListing()
         }
+        let machine = document.host.map(shortName)
         let panes = document.sessions.flatMap { session in
             (session.windows ?? []).flatMap { window in
                 (window.panes ?? []).compactMap { pane -> RemotePane? in
                     guard RemotePane.isValidID(pane.id) else { return nil }
+                    // tmux's title for a pane nobody named; see parseTmuxPanes.
+                    let isMachineName = pane.title.map(shortName) == machine
                     return RemotePane(
                         id: pane.id, sessionName: session.name ?? "", sessionAttached: session.attached ?? false,
-                        windowIndex: window.index ?? 0, windowName: window.name ?? "", title: pane.title ?? "",
+                        windowIndex: window.index ?? 0, windowName: window.name ?? "",
+                        title: isMachineName ? "" : pane.title ?? "",
                         command: pane.command ?? "", state: PaneState(contractValue: pane.state ?? ""),
                         activity: pane.activity.flatMap { $0 > 0 ? Date(timeIntervalSince1970: $0) : nil },
                         width: pane.width, height: pane.height)
@@ -81,6 +85,10 @@ public enum HostContract {
             }
         }
         return SessionListing(source: .phoneAccess, hostName: document.host, panes: panes)
+    }
+
+    private static func shortName(_ host: String) -> String {
+        host.lowercased().hasSuffix(".local") ? String(host.lowercased().dropLast(6)) : host.lowercased()
     }
 
     // Nearly everything is optional: a field that is missing should cost one

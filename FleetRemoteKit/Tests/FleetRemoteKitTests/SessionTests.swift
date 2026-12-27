@@ -14,7 +14,7 @@ struct SessionTests {
               {"id":"%2","title":"▓▓▓░░░ 4/6 Tests ausführen 🚀","command":"claude","state":"working","activity":1766860001},
               {"id":"%3","title":"日本語","command":"codex","state":"needs-you","activity":1766850000}]},
             {"index":2,"name":"shell","panes":[
-              {"id":"%4","title":"","command":"zsh","state":"","activity":1766860009},
+              {"id":"%4","title":"Example-Mac.local","command":"zsh","state":null,"activity":1766860009},
               {"id":"%5; rm -rf ~","title":"hostile id"},
               {"id":"%6","state":"a-word-from-the-future"}]}]},
           {"id":"$1","name":"empty"}]}
@@ -31,7 +31,7 @@ struct SessionTests {
         #expect(listing.panes[2].title == #"say "hi" C:\temp"#)
         #expect(listing.panes[2].width == 156)
         #expect(listing.panes[2].sessionAttached)
-        #expect(listing.panes[3].displayTitle == "shell")
+        #expect(listing.panes[3].displayTitle == "shell", "a pane titled after the machine has no title of its own")
     }
 
     @Test(arguments: ["", "[]", "{}", "phone-access: not running", #"{"version":1,"sessions":"#])

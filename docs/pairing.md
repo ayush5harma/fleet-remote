@@ -1,34 +1,41 @@
 # Between the app and the host
 
 This is the contract with [fleet](https://github.com/ayush5harma/fleet)'s
-`phone-access` command. At the time of writing that command is planned, not
-released, so this page is the app's side of the agreement. In the code it lives
+`phone-access` command. That command is not released yet; this page follows the
+version of 2026-12-28 on its development branch. In the code the contract lives
 in two files: `PairingLink.swift` and `HostContract.swift`.
+
+To run the package's tests against the real command instead of the stand-in,
+give the path of its script. It is pointed at a throwaway tmux server:
+
+```
+FLEET_REMOTE_PHONE_ACCESS=/path/to/fleet/scripts/phone-access.sh swift test --package-path FleetRemoteKit
+```
 
 ## The pairing link
 
 `phone-access pair` prints this link and shows it as a QR code:
 
 ```
-fleet-remote://pair?v=1&name=example-mac&user=dev&port=22&addr=tailscale,192.0.2.10&addr=netbird,198.51.100.7&dns=tailscale,example-mac.example&key=SHA256:AAAA...&key=SHA256:BBBB...
+fleet-remote://pair?v=1&host=example-mac&user=dev&port=22&tailscale.address=192.0.2.10&tailscale.dnsName=example-mac.example&netbird.address=198.51.100.7&hostkey=SHA256%3AAAAA...&hostkey=SHA256%3ABBBB...
 ```
 
 | Field | Times | Meaning |
 | --- | --- | --- |
 | `v` | 0 or 1 | Format version. Missing means `1`. The app refuses any other value and asks for an update. |
 | `user` | 1 | The account to log in as. |
-| `addr` | 1 to 16, with `dns` | `network,address`. `network` is `tailscale`, `netbird` or another short word of ASCII letters, digits, `-` and `_`. IPv4 or IPv6, without brackets. |
-| `dns` | any | `network,name`, the same for a DNS name. |
-| `key` | 1 to 8 | The fingerprint of one host key, as `ssh-keygen -lf` prints it: `SHA256:` and 43 base64 characters. |
+| `<network>.address` | 1 to 16, with `dnsName` | An IPv4 or IPv6 address, without brackets. `<network>` is `tailscale`, `netbird` or another short word of ASCII letters, digits, `-` and `_`. |
+| `<network>.dnsName` | any | The host's DNS name on that network. |
+| `hostkey` | 1 to 8 | The fingerprint of one host key, as `ssh-keygen -lf` prints it: `SHA256:` and 43 base64 characters. |
 | `port` | 0 or 1 | Missing means `22`. |
-| `name` | 0 or 1 | What to call the host. Missing means the first address. |
+| `host` | 0 or 1 | What to call the host. Missing means the first address. |
 
 Rules:
 
 - Values are percent-encoded UTF-8. `+` means itself, not a space; encoding it
   as `%2B` is the safest.
 - The app ignores fields it does not know. A field it knows but cannot accept
-  makes the whole link invalid, and so does a second `user`, `port`, `name` or
+  makes the whole link invalid, and so does a second `user`, `port`, `host` or
   `v`.
 - The link is at most 4096 bytes.
 - List the fingerprint of every host key the app can use: Ed25519 and ECDSA. An
@@ -47,20 +54,27 @@ The app runs `phone-access sessions --json` and reads:
 {"version":1,"host":"example-mac","networks":[{"name":"tailscale","state":"up","address":"192.0.2.10","dnsName":"example-mac.example"}],"sessions":[{"id":"$0","name":"main","attached":true,"windows":[{"index":1,"name":"claude","panes":[{"id":"%1","title":"device-fleet","command":"claude","state":"working","activity":1766860000,"width":156,"height":36}]}]}]}
 ```
 
-- `state` is `working`, `needs-you`, `done` or empty. A word the app does not
-  know counts as empty.
+- `state` is `working`, `needs-you`, `done`, empty or `null`. A word the app
+  does not know counts as empty.
 - `activity` is in seconds since 1970.
 - Only `sessions` and each pane's `id` are required.
 - `networks` is not used yet: the app knows which address it connected to.
 - Titles must be the real text. tmux doubles every backslash in names and
   titles (seen in 3.8), and without a UTF-8 locale it replaces other characters
-  with `_`. An SSH command usually has no locale, so call `tmux -u`.
+  with `_`. An SSH command usually has no locale, so call `tmux -u`. The real
+  command does that, but still prints the doubled backslashes, so the app shows
+  them. The test above fails on that one title.
+- tmux titles a pane nobody named after the machine. The app treats a title equal
+  to `host`, with or without `.local`, as no title.
 
 ## Attaching
 
 The app opens a terminal (`xterm-256color`) and runs
-`phone-access attach '%1'`. The target is the **pane id**, because it is the only
-name that stays the same while the pane lives. Exit status 0 means detached or
+`phone-access attach '%1'`. The target is always the **pane id** from the
+listing, never a session name: it stays the same while the pane lives, and tmux
+would accept the beginning of a name and could open another session. The command
+matches a target exactly: a session, window or pane id, or a session's whole
+name. Exit status 0 means detached or
 finished; anything else is shown as "tmux could not open this pane".
 
 ## Hosts without phone-access
@@ -69,6 +83,14 @@ Exit status 127 means there is no such command. The app then uses tmux itself,
 `tmux -u list-panes -a -F ...` and `tmux -u attach-session -t '%1'`, and does not
 show states. A `phone-access` that fails in another way is also covered by tmux,
 and is asked again next time.
+
+## When logging in is refused
+
+fleet can limit logins to the private networks the owner chose. That limit is
+off until the owner sets it. With it on, an address outside those networks can
+answer and still refuse this device's key. So the app gives the other addresses
+two more seconds after such a refusal, and reports it only if none of them
+works.
 
 ## How commands are run
 
