@@ -16,12 +16,21 @@ final class TerminalController {
         case ended(String)
     }
 
+    /// Something the terminal wants to do that the user has to agree to first.
+    enum Question: Equatable {
+        case paste(String, LinesToPaste)
+        case open(OutsideLink)
+    }
+
     let route: PaneRoute
     private(set) var phase: Phase = .connecting
+    var question: Question?
+    /// Shown for a few seconds.
+    private(set) var note: String?
     private(set) var controlIsDown = false
     /// Kept here and not in the SwiftUI view, so that the screen's contents
     /// survive a change between the narrow and the wide layout.
-    @ObservationIgnored let view: TerminalView
+    @ObservationIgnored let view: AskingTerminalView
 
     @ObservationIgnored private let host: HostModel
     @ObservationIgnored private var relay: TerminalRelay?
@@ -39,7 +48,7 @@ final class TerminalController {
     init(host: HostModel, route: PaneRoute) {
         self.host = host
         self.route = route
-        view = TerminalView(frame: .zero, font: .monospacedSystemFont(ofSize: Self.fontSize, weight: .regular))
+        view = AskingTerminalView(frame: .zero, font: .monospacedSystemFont(ofSize: Self.fontSize, weight: .regular))
         view.nativeBackgroundColor = .black
         view.nativeForegroundColor = UIColor(white: 0.92, alpha: 1)
         view.overrideUserInterfaceStyle = .dark
@@ -48,6 +57,7 @@ final class TerminalController {
         // The app has a key row of its own.
         view.inputAccessoryView = nil
         view.accessibilityIdentifier = "terminal"
+        view.ask = { [weak self] in self?.question = .paste($0, $1) }
         let relay = TerminalRelay(controller: self)
         self.relay = relay
         view.terminalDelegate = relay
@@ -185,6 +195,37 @@ final class TerminalController {
 
     fileprivate func controlWasUsed() { controlIsDown = false }
 
+    // MARK: Asking first
+
+    func paste(_ text: String) { view.pasteOrAsk(text) }
+
+    func agree(to question: Question) {
+        switch question {
+        case .paste(let text, _): view.pasteText(text)
+        case .open(let link): UIApplication.shared.open(link.url)
+        }
+    }
+
+    fileprivate func hostCopied(_ content: Data) {
+        switch HostCopy.decide(content, allowed: UserDefaults.standard.bool(forKey: Setting.hostMayCopy)) {
+        case .copy(let text):
+            UIPasteboard.general.string = text
+            show("The host copied text to this device's clipboard.")
+        case .notAllowed:
+            show("The host tried to copy text to this device. You can allow it in Terminal Options.")
+        case .tooLarge: show("The host tried to copy too much text to this device.")
+        case .notText: break
+        }
+    }
+
+    private func show(_ text: String) {
+        note = text
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            if self?.note == text { self?.note = nil }
+        }
+    }
+
     // MARK: Text size
 
     private static let fontKey = "terminalFontSize"
@@ -200,13 +241,28 @@ final class TerminalController {
     }
 }
 
-extension SSHFailure {
-    /// Trying again by itself would only repeat the refusal.
-    fileprivate var needsTheUser: Bool {
-        switch self {
-        case .hostKeyChanged, .hostKeyUnknown, .keyNotAccepted, .requestRefused, .noCommonAlgorithms: true
-        default: false
-        }
+enum Setting {
+    static let hostMayCopy = "hostMayCopy"
+    static let coversTerminal = "coversTerminal"
+}
+
+/// Stops text that would run by itself on its way to the host. Everything that
+/// can carry several lines at once ends in one of these two methods: the key
+/// row, Cmd-V, the edit menu, and text the keyboard inserts in one piece.
+final class AskingTerminalView: TerminalView {
+    var ask: ((String, LinesToPaste) -> Void)?
+
+    func pasteOrAsk(_ text: String) {
+        if let lines = LinesToPaste(text) { ask?(text, lines) } else { pasteText(text) }
+    }
+
+    override func paste(_ sender: Any?) {
+        if let text = UIPasteboard.general.string { pasteOrAsk(text) }
+    }
+
+    override func insertText(_ text: String) {
+        // A single character is a key: Return has to stay Return.
+        if text.count > 1, let lines = LinesToPaste(text) { ask?(text, lines) } else { super.insertText(text) }
     }
 }
 
@@ -229,16 +285,15 @@ private final class TerminalRelay: NSObject, TerminalViewDelegate {
     }
 
     /// A program can put any text and any scheme in a link; only web pages leave
-    /// the app.
+    /// the app, and only once the user saw where they lead.
     func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
-        guard let url = URL(string: request.link), ["http", "https"].contains(url.scheme?.lowercased()) else { return }
-        UIApplication.shared.open(url)
+        if let link = OutsideLink(request.link) { controller?.question = .open(link) }
     }
 
     /// Text copied in tmux on the host arrives here. The other direction stays
     /// off: a program on the host must not read this device's clipboard.
     func clipboardCopy(source: TerminalView, content: Data) {
-        UIPasteboard.general.string = String(decoding: content, as: UTF8.self)
+        controller?.hostCopied(content)
     }
     func clipboardRead(source: TerminalView) -> Data? { nil }
 

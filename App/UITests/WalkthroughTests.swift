@@ -77,6 +77,55 @@ final class WalkthroughTests: XCTestCase {
         app.typeText("echo again-$((8*8))\n")
         pause(1)
         save("again")
+
+        try pasteAsksFirst()
+        aLinkPosingAsASavedMacIsStopped()
+        saveAppSwitcher()
+    }
+
+    /// scripts/ui-test.sh put two commands on the clipboard.
+    private func pasteAsksFirst() throws {
+        let paste = app.buttons["Paste"].firstMatch
+        paste.tap()
+        let question = app.alerts["Paste 2 lines?"]
+        XCTAssertTrue(question.waitForExistence(timeout: 10))
+        save("paste")
+        question.buttons["Cancel"].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        app.typeText("echo cancelled-$((9*9))\n")
+        paste.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 10))
+        question.buttons["Paste"].tap()
+        pause(1)
+    }
+
+    private func aLinkPosingAsASavedMacIsStopped() {
+        let key = "SHA256:" + String(repeating: "A", count: 43)
+        XCUIDevice.shared.system.open(
+            URL(string: "fleet-remote://pair?host=Example%20Mac&user=dev&tailscale.address=203.0.113.5&hostkey=\(key)")!)
+        let open = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+        if open.waitForExistence(timeout: 5) { open.tap() }
+        XCTAssertTrue(app.navigationBars["Not the Same Mac"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts[values["SCRATCH_FINGERPRINT"]!].exists)
+        XCTAssertTrue(app.staticTexts[key].firstMatch.exists)
+        save("impostor")
+        app.buttons["Add"].firstMatch.tap()
+        let question = app.alerts["This May Not Be Your example-mac"]
+        XCTAssertTrue(question.waitForExistence(timeout: 5))
+        XCTAssertTrue(question.buttons["Add Anyway"].exists)
+        save("impostor-again")
+        question.buttons["Cancel"].tap()
+        app.navigationBars.buttons["Cancel"].firstMatch.tap()
+    }
+
+    /// Only a picture: the switcher belongs to iOS.
+    private func saveAppSwitcher() {
+        pause(1)
+        let bottom = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999))
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        bottom.press(forDuration: 0.05, thenDragTo: middle, withVelocity: .slow, thenHoldForDuration: 1)
+        pause(1)
+        save("switcher")
     }
 
     private func showKeyboard() {

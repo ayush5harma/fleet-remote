@@ -5,12 +5,20 @@ import SwiftUI
 
 struct TerminalScreen: View {
     @Environment(\.horizontalSizeClass) private var width
-    let controller: TerminalController
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Setting.hostMayCopy) private var hostMayCopy = false
+    @AppStorage(Setting.coversTerminal) private var coversTerminal = true
+    @Bindable var controller: TerminalController
 
     var body: some View {
         TerminalHost(controller: controller)
             .padding(.horizontal, 4)
             .overlay(alignment: .top) { StatusBanner(controller: controller) }
+            .overlay {
+                // iOS photographs the app when it leaves the screen, keeps the
+                // picture on disk and shows it to whoever opens the switcher.
+                if coversTerminal, scenePhase != .active { Cover().ignoresSafeArea() }
+            }
             .safeAreaBar(edge: .bottom) { KeyRow(controller: controller) }
             // Under the keyboard as well, whose corners are round, but not under
             // a sidebar: that is translucent and would turn dark with it.
@@ -22,6 +30,9 @@ struct TerminalScreen: View {
                     Menu("Terminal Options", systemImage: "textformat.size") {
                         Button("Larger Text", systemImage: "plus") { controller.changeFontSize(by: 1) }
                         Button("Smaller Text", systemImage: "minus") { controller.changeFontSize(by: -1) }
+                        Divider()
+                        Toggle("Let the Host Copy to This Device", systemImage: "doc.on.clipboard", isOn: $hostMayCopy)
+                        Toggle("Hide in the App Switcher", systemImage: "eye.slash", isOn: $coversTerminal)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -32,6 +43,39 @@ struct TerminalScreen: View {
                 }
             }
             .toolbarColorScheme(.dark, for: .navigationBar)
+            .alert(
+                questionTitle, isPresented: Binding(get: { controller.question != nil }, set: { if !$0 { controller.question = nil } }),
+                presenting: controller.question
+            ) { question in
+                switch question {
+                case .paste: Button("Paste") { controller.agree(to: question) }
+                case .open: Button("Open in Browser") { controller.agree(to: question) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { question in
+                switch question {
+                case .paste(_, let lines):
+                    Text("Each line may run as soon as it arrives. The first one is:\n\(lines.first)")
+                case .open(let link): Text(link.url.absoluteString.prefix(300))
+                }
+            }
+    }
+
+    private var questionTitle: String {
+        switch controller.question {
+        case .paste(_, let lines): lines.count == 1 ? "Paste a line that ends with Return?" : "Paste \(lines.count) lines?"
+        case .open(let link): "Open \(link.host)?"
+        case nil: ""
+        }
+    }
+}
+
+private struct Cover: View {
+    var body: some View {
+        ZStack {
+            Color.black
+            Label("Hidden in the app switcher", systemImage: "eye.slash").foregroundStyle(.white.opacity(0.7))
+        }
     }
 }
 
@@ -73,7 +117,8 @@ private struct StatusBanner: View {
 
     var body: some View {
         switch controller.phase {
-        case .live: EmptyView()
+        case .live:
+            if let note = controller.note { banner { Text(note).font(.footnote) } }
         case .connecting:
             banner { Label { Text("Connecting") } icon: { ProgressView() } }
         case .interrupted(let reason):
@@ -130,7 +175,7 @@ private struct KeyRow: View {
             // permission each time.
             PasteButton(payloadType: String.self) { texts in
                 let text = texts.joined(separator: "\n")
-                Task { @MainActor in controller.view.pasteText(text) }
+                Task { @MainActor in controller.paste(text) }
             }
             .labelStyle(.iconOnly)
             .buttonBorderShape(.capsule)

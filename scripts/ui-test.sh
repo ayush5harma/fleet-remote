@@ -74,6 +74,9 @@ xcrun simctl uninstall "$device" io.github.ayush5harma.FleetRemote 2>/dev/null |
 xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 || true
 
+# The walkthrough pastes this once and refuses, then pastes it and agrees.
+printf 'echo pasted-$((3*3))\necho second-$((5*5))\n' | xcrun simctl pbcopy "$device"
+
 status=0
 TEST_RUNNER_SCRATCH_DIR=$scratch TEST_RUNNER_SHOTS_DIR=$shots TEST_RUNNER_SCRATCH_PORT=$port \
   TEST_RUNNER_SCRATCH_USER=$(value user) TEST_RUNNER_SCRATCH_FINGERPRINT=$(value fingerprint) \
@@ -81,9 +84,10 @@ TEST_RUNNER_SCRATCH_DIR=$scratch TEST_RUNNER_SHOTS_DIR=$shots TEST_RUNNER_SCRATC
   -derivedDataPath build/dd -skipPackagePluginValidation ARCHS=arm64 >build/ui-test.log 2>&1 || status=$?
 
 screen=$(tm capture-pane -p -t work:release)
-for expected in typed-42 after-49 again-64; do
+for expected in typed-42 after-49 again-64 cancelled-81 pasted-9 second-25; do
   if grep -qx "$expected" <<<"$screen"; then echo "arrived in tmux: $expected"; else echo "MISSING in tmux: $expected"; status=1; fi
 done
+[ "$(grep -cx pasted-9 <<<"$screen")" -le 1 ] || { echo "the refused paste ran"; status=1; }
 grep -E "error:|Test Case .*(passed|failed)|\*\* TEST" build/ui-test.log | sort -u || true
 [ $status = 0 ] || { echo "--- the pane:"; echo "$screen"; echo "--- sshd:"; tail -15 "$scratch/sshd.log"; }
 exit $status
