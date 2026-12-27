@@ -7,6 +7,7 @@ struct HostsView: View {
 
     var body: some View {
         List {
+            UnreadableNotice()
             ForEach(model.hosts) { host in
                 Button {
                     model.openHost = host.id
@@ -20,7 +21,7 @@ struct HostsView: View {
             }
         }
         .refreshable { await refreshAll(model.hosts) }
-        .overlay { if model.hosts.isEmpty { NoHostsView() } }
+        .overlay { if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } }
         .navigationTitle("Macs")
         .toolbar { MainToolbar() }
     }
@@ -33,6 +34,7 @@ struct SidebarView: View {
     var body: some View {
         @Bindable var model = model
         List(selection: $model.openPane) {
+            UnreadableNotice()
             ForEach(model.hosts) { host in
                 Section {
                     ForEach(host.listing?.panes ?? []) { pane in
@@ -62,7 +64,7 @@ struct SidebarView: View {
             }
         }
         .refreshable { await refreshAll(model.hosts) }
-        .overlay { if model.hosts.isEmpty { NoHostsView() } }
+        .overlay { if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } }
         .navigationTitle("Fleet Remote")
         .toolbar { MainToolbar() }
     }
@@ -70,7 +72,8 @@ struct SidebarView: View {
 
 @MainActor private func refreshAll(_ hosts: [HostModel]) async {
     await withTaskGroup(of: Void.self) { group in
-        for host in hosts { group.addTask { await host.refresh() } }
+        // A host that refused is asked again only from its own notice.
+        for host in hosts where !host.isStopped { group.addTask { await host.refresh() } }
     }
 }
 
@@ -91,12 +94,59 @@ private struct NoHostsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        switch model.book.readFailure {
+        case nil: empty
+        case .unavailable:
+            ContentUnavailableView {
+                Label("Your Macs Could Not Be Read", systemImage: "lock")
+            } description: {
+                Text("They are still saved. This happens when the app starts while the device is locked. Nothing can be added until they are read.")
+            } actions: {
+                Button("Try Again") { model.reloadIfNeeded() }.buttonStyle(.borderedProminent)
+            }
+        case .damaged:
+            ContentUnavailableView {
+                Label("The List of Macs Is Damaged", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text("The app will not write over it. With a new list you add each Mac again and compare its key again. A copy of the damaged file is kept.")
+            } actions: {
+                Button("Start a New List") { model.setAsideUnreadable() }.buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
+    private var empty: some View {
         ContentUnavailableView {
             Label("No Macs Yet", systemImage: "desktopcomputer")
         } description: {
             Text("Add a Mac or Linux host that runs sshd and tmux, on a private network this device is on too.")
         } actions: {
             Button("Add a Mac") { model.sheet = .add }.buttonStyle(.borderedProminent)
+        }
+    }
+}
+
+/// Saved entries that could not be read are never dropped in silence: the user
+/// would add the Mac again and trust its key anew.
+private struct UnreadableNotice: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let count = model.book.unreadableEntries
+        if count > 0 {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(
+                        count == 1 ? "A saved Mac could not be read" : "\(count) saved Macs could not be read",
+                        systemImage: "exclamationmark.triangle"
+                    ).font(.headline)
+                    Text("The others are fine. If you add it again, compare its key as if it were new.")
+                        .foregroundStyle(.secondary)
+                    Button("Remove From the List") { model.setAsideUnreadable() }.buttonStyle(.bordered)
+                }
+                .font(.subheadline)
+                .padding(.vertical, 4)
+            }
         }
     }
 }
@@ -127,7 +177,7 @@ private struct HostRow: View {
         switch host.problem {
         case .confirmKey: return "New host: confirm its key"
         case .keyNotAccepted: return "Does not know this device yet"
-        case .other: return "Not connected"
+        case .refused, .other: return "Not connected"
         case nil: break
         }
         guard let panes = host.listing?.panes else { return "Connecting" }

@@ -1,71 +1,62 @@
 import Foundation
 
-/// The list of hosts, kept as one JSON file. No secret is in it.
-public struct HostStore: Sendable {
-    private let file: URL
-
-    public init(file: URL) {
-        self.file = file
+/// The file with the list of hosts: one JSON array. No secret is in it, but the
+/// pins are, and they are what tells a host from an impostor.
+struct HostStore: Sendable {
+    struct Contents {
+        var hosts: [RemoteHost] = []
+        /// Entries this version cannot read, exactly as they were found.
+        var unreadable: [Data] = []
     }
 
-    public func load() throws -> [RemoteHost] {
-        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
-        return try JSONDecoder().decode([RemoteHost].self, from: Data(contentsOf: file))
+    enum ReadFailure: Error { case unavailable, damaged }
+
+    let file: URL
+
+    func load() throws(ReadFailure) -> Contents {
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch CocoaError.fileReadNoSuchFile {
+            return Contents()
+        } catch {
+            // Asking whether the file exists first would not do: "no" can also
+            // mean "not while the device is locked".
+            throw .unavailable
+        }
+        guard let entries = try? JSONSerialization.jsonObject(with: data) as? [Any] else { throw .damaged }
+        var contents = Contents()
+        for entry in entries {
+            guard let raw = try? JSONSerialization.data(withJSONObject: entry, options: .fragmentsAllowed) else {
+                throw .damaged
+            }
+            if let host = try? JSONDecoder().decode(RemoteHost.self, from: raw) {
+                contents.hosts.append(host)
+            } else {
+                contents.unreadable.append(raw)
+            }
+        }
+        return contents
     }
 
-    public func save(_ hosts: [RemoteHost]) throws {
+    func save(_ contents: Contents) throws {
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let entries = try contents.hosts.map { try JSONEncoder().encode($0) } + contents.unreadable
+        try write(Data("[".utf8) + Data(entries.joined(separator: Data(",".utf8))) + Data("]".utf8), to: file)
+    }
+
+    /// Keeps a copy under another name, so that starting over loses nothing.
+    func copyAside() throws {
+        let name = "hosts-unreadable-\(Int(Date.now.timeIntervalSince1970))-\(UUID().uuidString.prefix(4)).json"
+        try write(try Data(contentsOf: file), to: file.deletingLastPathComponent().appending(path: name))
+    }
+
+    private func write(_ data: Data, to file: URL) throws {
         var options: Data.WritingOptions = [.atomic]
         #if os(iOS)
             options.insert(.completeFileProtection)
         #endif
-        try JSONEncoder().encode(hosts).write(to: file, options: options)
-    }
-}
-
-extension [RemoteHost] {
-    public enum PairingOutcome: Hashable, Sendable {
-        case added(RemoteHost.ID)
-        /// The same machine, recognised by its key: addresses were refreshed.
-        case updated(RemoteHost.ID)
-        /// A host at the same address has other keys. A link must never be able
-        /// to replace a pin, so the user has to remove that host first.
-        case conflicts(RemoteHost.ID)
-    }
-
-    /// What pairing would do, so the app can say it before doing it.
-    public func pairingOutcome(for link: PairingLink) -> PairingOutcome? {
-        if let same = first(where: { $0.user == link.user && !Set($0.pinnedKeys).isDisjoint(with: link.hostKeys) }) {
-            return .updated(same.id)
-        }
-        let hosts = Set(link.addresses.map(\.host))
-        if let other = first(where: {
-            $0.port == link.port && !$0.pinnedKeys.isEmpty && $0.user == link.user
-                && !hosts.isDisjoint(with: $0.addresses.map(\.host))
-        }) {
-            return .conflicts(other.id)
-        }
-        return nil
-    }
-
-    @discardableResult
-    public mutating func apply(_ link: PairingLink) -> PairingOutcome {
-        switch pairingOutcome(for: link) {
-        case .updated(let id)?:
-            if let index = firstIndex(where: { $0.id == id }) {
-                self[index].name = link.name
-                self[index].port = link.port
-                self[index].addresses = link.addresses
-                // Pins are left alone: one matching key proves it is the same
-                // machine, not that the link may add keys to trust.
-            }
-            return .updated(id)
-        case .conflicts(let id)?: return .conflicts(id)
-        default:
-            let host = link.makeHost()
-            append(host)
-            return .added(host.id)
-        }
+        try data.write(to: file, options: options)
     }
 }

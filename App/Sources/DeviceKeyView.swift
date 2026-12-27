@@ -17,7 +17,7 @@ struct DeviceKeyView: View {
                 case .failure(let error):
                     Section {
                         Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
-                        Button("Try Again") { model.reloadKeyIfNeeded() }
+                        Button("Try Again") { model.reloadIfNeeded() }
                     }
                 }
                 Section {

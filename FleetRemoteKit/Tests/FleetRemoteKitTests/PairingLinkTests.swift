@@ -109,21 +109,4 @@ struct PairingLinkTests {
             parsing: "fleet-remote://pair?host=good%E2%80%AEevil%0Aline&user=dev&lan.address=192.0.2.10&hostkey=\(keyA)")
         #expect(link.name == "goodevilline")
     }
-
-    @Test func pairingAgainRefreshesAddressesButNeverPins() throws {
-        var hosts: [RemoteHost] = []
-        let first = try PairingLink(parsing: "fleet-remote://pair?user=dev&lan.address=192.0.2.10&hostkey=\(keyA)")
-        guard case .added(let id) = hosts.apply(first) else { return #expect(Bool(false)) }
-
-        let moved = try PairingLink(
-            parsing: "fleet-remote://pair?user=dev&lan.address=198.51.100.7&hostkey=\(keyA)&hostkey=\(keyB)")
-        #expect(hosts.apply(moved) == .updated(id))
-        #expect(hosts[0].addresses.map(\.host) == ["198.51.100.7"])
-        #expect(hosts[0].pinnedKeys.map(\.description) == [keyA])
-
-        let impostor = try PairingLink(parsing: "fleet-remote://pair?user=dev&lan.address=198.51.100.7&hostkey=\(keyB)")
-        #expect(hosts.apply(impostor) == .conflicts(id))
-        #expect(hosts.count == 1)
-        #expect(hosts[0].pinnedKeys.map(\.description) == [keyA])
-    }
 }

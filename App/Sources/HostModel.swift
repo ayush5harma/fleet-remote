@@ -8,6 +8,8 @@ final class HostModel: Identifiable {
     enum Problem: Equatable {
         case confirmKey(PresentedHostKey)
         case keyNotAccepted
+        /// Only the user can change it.
+        case refused(String)
         case other(String)
     }
 
@@ -19,6 +21,9 @@ final class HostModel: Identifiable {
     /// Goes up whenever `client` starts over, so that a view's refresh loop
     /// starts over with it and does not sit out a pause meant for the old one.
     private(set) var generation = 0
+
+    @ObservationIgnored private var pace = RefreshPace()
+    @ObservationIgnored private var pause: Duration?
 
     nonisolated let id: RemoteHost.ID
 
@@ -37,6 +42,7 @@ final class HostModel: Identifiable {
         problem = nil
         listing = nil
         network = nil
+        pace = RefreshPace()
         switch key {
         case .success(let key): client = HostClient(host: host, connector: NIOSSHConnector(key: key))
         case .failure(let error): problem = .other(error.localizedDescription)
@@ -59,6 +65,7 @@ final class HostModel: Identifiable {
             if self.listing != listing { self.listing = listing }
             self.network = network
             problem = nil
+            pause = pace.next(after: nil)
         } catch {
             guard client === self.client, !Task.isCancelled else { return }
             network = nil
@@ -66,25 +73,34 @@ final class HostModel: Identifiable {
                 switch error {
                 case SSHFailure.hostKeyUnknown(let key): .confirmKey(key)
                 case SSHFailure.keyNotAccepted: .keyNotAccepted
+                case let failure as SSHFailure where failure.needsTheUser: .refused(failure.localizedDescription)
                 default: .other(error.localizedDescription)
                 }
+            pause = pace.next(after: error)
         }
     }
 
+    /// Whether the host said no, so that only `tryAgain` asks it again.
+    var isStopped: Bool { pace.isStopped }
+
     /// Runs while a list is on screen; the view's task cancels it otherwise.
     func keepRefreshing() async {
-        while !Task.isCancelled {
+        while !Task.isCancelled, !pace.isStopped {
             await refresh()
-            // Asking again cannot help until the user has done something, and
-            // each try is a login attempt in the host's log.
-            let pause: Duration =
-                switch problem {
-                case nil: .seconds(4)
-                case .keyNotAccepted: .seconds(6)
-                case .confirmKey: .seconds(60)
-                case .other: .seconds(10)
-                }
+            guard let pause else { return }
             try? await Task.sleep(for: pause)
         }
+    }
+
+    /// The user's word: starts over, whatever the pace was.
+    func tryAgain() {
+        pace = RefreshPace()
+        problem = nil
+        generation += 1
+    }
+
+    /// A pause can have grown to a minute while the network was away.
+    func askSoonIfUnreachable() {
+        if case .other = problem { generation += 1 }
     }
 }

@@ -26,7 +26,7 @@ struct SessionsView: View {
                 }
             }
         }
-        .refreshable { await host.refresh() }
+        .refreshable { host.isStopped ? host.tryAgain() : await host.refresh() }
         .overlay {
             if host.listing == nil, host.problem == nil {
                 ProgressView("Connecting")
@@ -148,29 +148,73 @@ struct HostNotice: View {
             Section {
                 VStack(alignment: .leading, spacing: 10) {
                     switch problem {
-                    case .confirmKey(let key):
-                        Label("Is this your host?", systemImage: "lock.shield").font(.headline)
-                        Text("This is the first connection. The host shows this key:")
-                        CodeText(text: key.fingerprint.description)
-                            .accessibilityIdentifier("fingerprint")
-                        Text("Compare it with the output of `ssh-keygen -lf` on the host's public key in `/etc/ssh`. Later connections are refused if the key changes.")
-                            .foregroundStyle(.secondary)
-                        Button("Trust This Key") { model.trust(key, for: host.id) }
-                            .buttonStyle(.borderedProminent)
+                    case .confirmKey(let key): FirstKey(host: host, key: key)
                     case .keyNotAccepted:
                         Label("This host does not know this device", systemImage: "key").font(.headline)
-                        Text("Add this device's public key on the host. The app keeps trying.")
+                        Text("Add this device's public key on the host, then try again. The app does not retry by itself, because sshd locks out a device that is refused too often.")
                             .foregroundStyle(.secondary)
-                        Button("Show the Key") { model.sheet = .key }.buttonStyle(.borderedProminent)
+                        if case .success(let key) = model.key { CodeText(text: key.authorizedKeysLine) }
+                        HStack {
+                            Button("Try Again") { host.tryAgain() }.buttonStyle(.borderedProminent)
+                            Button("Copy or Scan the Key") { model.sheet = .key }.buttonStyle(.bordered)
+                        }
+                    case .refused(let message):
+                        Label("Not connected", systemImage: "exclamationmark.shield").font(.headline)
+                        Text(message).foregroundStyle(.secondary)
+                        Button("Try Again") { host.tryAgain() }.buttonStyle(.bordered)
                     case .other(let message):
                         Label("Not connected", systemImage: "wifi.exclamationmark").font(.headline)
                         Text(message).foregroundStyle(.secondary)
-                        Button("Try Again") { Task { await host.refresh() } }.buttonStyle(.bordered)
+                        Button("Try Again") { host.tryAgain() }.buttonStyle(.bordered)
                     }
                 }
                 .font(.subheadline)
                 .padding(.vertical, 4)
             }
+        }
+    }
+}
+
+/// The key of a host that has none pinned, and what is already known about it.
+private struct FirstKey: View {
+    @Environment(AppModel.self) private var model
+    let host: HostModel
+    let key: PresentedHostKey
+    @State private var askingAgain = false
+
+    var body: some View {
+        let contact = model.book.firstContact(key, for: host.id)
+        switch contact {
+        case .new:
+            Label("Is this your host?", systemImage: "lock.shield").font(.headline)
+            Text("This is the first connection. The host shows this key:")
+        case .known(let saved):
+            Label("You know this machine", systemImage: "checkmark.shield").font(.headline)
+            Text("It shows the key you already trust for \(saved.name):")
+        case .contradicts(let saved):
+            Label("This is not the key of \(saved.name)", systemImage: "exclamationmark.shield").font(.headline)
+                .foregroundStyle(.red)
+            Text("\(saved.name) is saved at this address, and you trust this key for it:")
+            ForEach(saved.pinnedKeys, id: \.self) { CodeText(text: $0.description) }
+            Text("Now this address shows another key:")
+        }
+        CodeText(text: key.fingerprint.description)
+            .accessibilityIdentifier("fingerprint")
+        if case .contradicts = contact {
+            Text("Unless you reinstalled the machine, something else is answering here. Do not trust it.")
+            Button("Trust the Other Key") { askingAgain = true }.buttonStyle(.bordered).tint(.red)
+                .confirmationDialog("Trust a different key?", isPresented: $askingAgain, titleVisibility: .visible) {
+                    Button("Trust the Other Key", role: .destructive) {
+                        model.trust(key, for: host.id, doubleChecked: true)
+                    }
+                } message: {
+                    Text("Whoever holds this key will see what you type.")
+                }
+        } else {
+            Text("Compare it with the output of `ssh-keygen -lf` on the host's public key in `/etc/ssh`. Later connections are refused if the key changes.")
+                .foregroundStyle(.secondary)
+            Button("Trust This Key") { model.trust(key, for: host.id, doubleChecked: false) }
+                .buttonStyle(.borderedProminent)
         }
     }
 }

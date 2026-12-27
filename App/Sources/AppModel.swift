@@ -49,31 +49,35 @@ final class AppModel {
         let link: PairingLink
     }
 
-    @ObservationIgnored private let store: HostStore
+    /// The saved list, and the only way to change it.
+    private(set) var book: HostBook
     @ObservationIgnored private let keyStore = DeviceKeyStore()
 
     init() {
-        store = HostStore(file: .applicationSupportDirectory.appending(path: "hosts.json"))
         key = Result { [keyStore] in try keyStore.loadOrCreate() }
-        do {
-            hosts = try store.load().map { HostModel(host: $0, key: key) }
-        } catch {
-            problem = "The list of hosts could not be read: \(error.localizedDescription)"
-        }
+        book = HostBook(file: .applicationSupportDirectory.appending(path: "hosts.json"))
+        showBook()
     }
 
     func host(_ id: RemoteHost.ID) -> HostModel? { hosts.first { $0.id == id } }
 
-    /// Reading the key fails while the device is locked, which can happen when
-    /// iOS starts the app early. Asking again later is then enough.
-    func reloadKeyIfNeeded() {
-        guard case .failure = key else { return }
-        adopt(Result { try keyStore.loadOrCreate() })
+    /// Neither the key nor the list can be read while the device is locked,
+    /// which can happen when iOS starts the app early. Asking again later is
+    /// then enough.
+    func reloadIfNeeded() {
+        if case .failure = key { adopt(Result { try keyStore.loadOrCreate() }) }
+        if book.readFailure != nil {
+            book.readAgainIfNeeded()
+            showBook()
+        }
     }
 
     /// iOS cuts connections while the app is away, often without telling it.
     func checkConnections() {
-        for host in hosts { Task { [client = host.client] in _ = await client?.checkAlive() } }
+        for host in hosts {
+            host.askSoonIfUnreachable()
+            Task { [client = host.client] in _ = await client?.checkAlive() }
+        }
         terminal?.checkConnection()
     }
 
@@ -97,49 +101,46 @@ final class AppModel {
         }
     }
 
-    func outcome(of link: PairingLink) -> [RemoteHost].PairingOutcome? {
-        hosts.map(\.host).pairingOutcome(for: link)
-    }
-
-    func accept(_ link: PairingLink) {
-        var list = hosts.map(\.host)
-        switch list.apply(link) {
-        case .added(let id):
-            replaceHosts(with: list)
-            openHost = id
-        case .updated(let id):
-            replaceHosts(with: list)
-            openHost = id
-        case .conflicts: break
-        }
+    /// - Returns: whether it was kept.
+    func accept(_ link: PairingLink, doubleChecked: Bool) -> Bool {
+        change { openHost = try $0.accept(link, doubleChecked: doubleChecked) }
     }
 
     func add(_ host: RemoteHost) {
-        replaceHosts(with: hosts.map(\.host) + [host])
-        openHost = host.id
+        if change({ try $0.add(host) }) { openHost = host.id }
     }
 
     func remove(_ id: RemoteHost.ID) {
+        let client = host(id)
+        guard change({ try $0.remove(id) }) else { return }
         if openPane?.host == id { openPane = nil }
         if openHost == id { openHost = nil }
-        host(id)?.stop()
-        replaceHosts(with: hosts.map(\.host).filter { $0.id != id })
+        client?.stop()
     }
 
-    func trust(_ presented: PresentedHostKey, for id: RemoteHost.ID) {
-        var list = hosts.map(\.host)
-        guard let index = list.firstIndex(where: { $0.id == id }), list[index].pinnedKeys.isEmpty else { return }
-        list[index].pinnedKeys = [presented.fingerprint]
-        replaceHosts(with: list)
+    func trust(_ presented: PresentedHostKey, for id: RemoteHost.ID, doubleChecked: Bool) {
+        change { try $0.trust(presented, for: id, doubleChecked: doubleChecked) }
     }
 
-    private func replaceHosts(with list: [RemoteHost]) {
+    func setAsideUnreadable() {
+        change { try $0.setAsideUnreadable() }
+    }
+
+    /// The screens show only what was saved.
+    @discardableResult
+    private func change(_ body: (inout HostBook) throws -> Void) -> Bool {
         do {
-            try store.save(list)
+            try body(&book)
         } catch {
-            problem = "The list of hosts could not be saved: \(error.localizedDescription)"
+            problem = "Nothing was changed. \(error.localizedDescription)"
+            return false
         }
-        hosts = list.map { new in
+        showBook()
+        return true
+    }
+
+    private func showBook() {
+        hosts = book.hosts.map { new in
             guard let existing = host(new.id) else { return HostModel(host: new, key: key) }
             if existing.host != new { existing.use(new, key: key) }
             return existing

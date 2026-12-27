@@ -32,7 +32,7 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) {
             guard scenePhase == .active else { return }
-            model.reloadKeyIfNeeded()
+            model.reloadIfNeeded()
             model.checkConnections()
         }
     }

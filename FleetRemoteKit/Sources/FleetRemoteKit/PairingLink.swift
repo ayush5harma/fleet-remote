@@ -108,10 +108,6 @@ public struct PairingLink: Hashable, Sendable {
             name: name.isEmpty ? addresses[0].host : name, user: user, port: port, addresses: addresses, hostKeys: keys)
     }
 
-    public func makeHost() -> RemoteHost {
-        RemoteHost(name: name, user: user, port: port, addresses: addresses, pinnedKeys: hostKeys)
-    }
-
     private static func isValidNetwork(_ name: String) -> Bool {
         (1...32).contains(name.utf8.count)
             && name.unicodeScalars.allSatisfy { $0.isASCII && ($0.properties.isAlphabetic || "0123456789-_".unicodeScalars.contains($0)) }
