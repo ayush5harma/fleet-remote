@@ -55,7 +55,26 @@ struct AddressRaceTests {
         }
     }
 
-    @Test func theRightHostsAnswerEndsTheRace() async {
+    /// fleet can admit logins from one network and refuse them from another.
+    @Test func aRefusedKeyLeavesTimeForAnotherNetwork() async throws {
+        let winner = try await AddressRace.run(Self.addresses, timeout: .seconds(30)) { address in
+            if address.host == "192.0.2.1" { throw SSHFailure.keyNotAccepted }
+            try await Task.sleep(for: address.host == "192.0.2.2" ? .milliseconds(200) : .seconds(30))
+        } discard: { _ in }
+        #expect(winner.address.host == "192.0.2.2")
+    }
+
+    @Test func aRefusedKeyIsReportedAtOnceWhenNothingElseIsTried() async {
+        let start = ContinuousClock.now
+        await #expect(throws: SSHFailure.keyNotAccepted) {
+            try await AddressRace.run([Self.addresses[0]], timeout: .seconds(30), grace: .seconds(20)) { _ in
+                throw SSHFailure.keyNotAccepted
+            } discard: { (_: Int) in }
+        }
+        #expect(ContinuousClock.now - start < .seconds(5))
+    }
+
+    @Test func aRefusedKeyDoesNotCostTheWholeTimeout() async {
         let start = ContinuousClock.now
         await #expect(throws: SSHFailure.keyNotAccepted) {
             try await AddressRace.run(Self.addresses, timeout: .seconds(30)) { address in

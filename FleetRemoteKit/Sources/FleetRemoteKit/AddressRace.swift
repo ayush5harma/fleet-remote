@@ -10,13 +10,17 @@ public enum AddressRace {
     }
 
     /// - Parameters:
+    ///   - grace: how long the other addresses still have once one has refused
+    ///     the key. A host can accept logins from some networks only, so one
+    ///     refusal does not speak for all; a key that is not enrolled should
+    ///     not cost the whole timeout either.
     ///   - discard: closes a connection that completed after another had won.
     public static func run<Connection: Sendable>(
-        _ addresses: [HostAddress], timeout: Duration,
+        _ addresses: [HostAddress], timeout: Duration, grace: Duration = .seconds(2),
         connect: @escaping @Sendable (HostAddress) async throws -> Connection,
         discard: @escaping @Sendable (Connection) async -> Void
     ) async throws -> Winner<Connection> {
-        try await withThrowingTaskGroup(of: Result<Winner<Connection>, any Error>.self) { group in
+        try await withThrowingTaskGroup(of: Result<Winner<Connection>, any Error>?.self) { group in
             for address in addresses {
                 group.addTask {
                     do {
@@ -32,7 +36,13 @@ public enum AddressRace {
             var winner: Winner<Connection>?
             var worst: any Error = SSHFailure.unreachable("no address")
             var weight = 0
+            var pending = addresses.count
             for try await result in group {
+                guard let result else {
+                    group.cancelAll()
+                    continue
+                }
+                pending -= 1
                 switch result {
                 case .success(let candidate):
                     if winner == nil {
@@ -44,8 +54,21 @@ public enum AddressRace {
                 case .failure(let error):
                     let candidate = (error as? SSHFailure)?.weight ?? 0
                     if candidate > weight { (worst, weight) = (error, candidate) }
-                    if winner == nil, (error as? SSHFailure)?.settlesTheRace == true { group.cancelAll() }
+                    guard winner == nil else { break }
+                    switch error as? SSHFailure {
+                    case .hostKeyUnknown:
+                        // The user has to confirm a key before anything else.
+                        group.cancelAll()
+                    case .keyNotAccepted:
+                        group.addTask {
+                            try? await Task.sleep(for: grace)
+                            return nil
+                        }
+                    default: break
+                    }
                 }
+                // Ends the wait for a grace period nobody needs any more.
+                if pending == 0 { group.cancelAll() }
             }
             if let winner {
                 // The caller gave up while the winner finished.

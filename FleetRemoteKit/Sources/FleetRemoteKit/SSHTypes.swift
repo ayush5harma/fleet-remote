@@ -61,16 +61,6 @@ public enum SSHFailure: Error, Hashable, Sendable, LocalizedError {
         }
     }
 
-    /// The answer came from the right host, or from the only one there is to
-    /// ask about, so the other addresses cannot change it. A changed key is not
-    /// here: that address may belong to another machine by now.
-    var settlesTheRace: Bool {
-        switch self {
-        case .keyNotAccepted, .hostKeyUnknown: true
-        default: false
-        }
-    }
-
     /// When every address failed, the failure that says most about why: one
     /// that reached a server beats one that did not.
     var weight: Int {
