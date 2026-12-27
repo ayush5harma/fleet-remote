@@ -13,20 +13,22 @@ extension RemoteHost {
 
 final class FakeConnection: SSHConnection {
     typealias Answer = @Sendable (String) async throws -> CommandResult
-    private let state: Mutex<(answer: Answer, commands: [String], closed: Bool)>
+    private let state: Mutex<(answer: Answer, commands: [String], inputs: [[UInt8]?], closed: Bool)>
 
-    init(answer: @escaping Answer) { state = Mutex((answer, [], false)) }
+    init(answer: @escaping Answer) { state = Mutex((answer, [], [], false)) }
 
     var commands: [String] { state.withLock { $0.commands } }
+    var inputs: [[UInt8]?] { state.withLock { $0.inputs } }
     var isClosed: Bool { state.withLock { $0.closed } }
     func replace(with other: FakeConnection) {
         let answer = other.state.withLock { $0.answer }
         state.withLock { $0.answer = answer }
     }
 
-    func run(_ command: String) async throws -> CommandResult {
+    func run(_ command: String, input: [UInt8]?) async throws -> CommandResult {
         let answer = state.withLock { state in
             state.commands.append(command)
+            state.inputs.append(input)
             return state.answer
         }
         return try await answer(command)

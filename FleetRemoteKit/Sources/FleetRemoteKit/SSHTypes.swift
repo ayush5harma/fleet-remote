@@ -96,9 +96,14 @@ public protocol SSHConnector: Sendable {
 }
 
 public protocol SSHConnection: Sendable {
-    func run(_ command: String) async throws -> CommandResult
+    /// - Parameter input: what the command reads, which then ends.
+    func run(_ command: String, input: [UInt8]?) async throws -> CommandResult
     func openTerminal(running command: String, size: TerminalSize) async throws -> any SSHTerminal
     func close() async
+}
+
+extension SSHConnection {
+    func run(_ command: String) async throws -> CommandResult { try await run(command, input: nil) }
 }
 
 /// What a terminal prints. Taking a chunk is what lets the host send more.

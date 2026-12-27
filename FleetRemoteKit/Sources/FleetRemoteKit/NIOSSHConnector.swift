@@ -253,9 +253,12 @@ private final class NIOSSHConnection: SSHConnection {
         self.channel = channel
     }
 
-    func run(_ command: String) async throws -> CommandResult {
+    func run(_ command: String, input: [UInt8]?) async throws -> CommandResult {
         let session = try await openSession(terminal: nil, command: command)
         return try await withTaskCancellationHandler {
+            // A command that ended without reading it says more by its status
+            // than the failed write does.
+            if let input { try? await session.sendAll(input) }
             var output = Data()
             for try await bytes in session.output {
                 output.append(contentsOf: bytes)
@@ -487,6 +490,12 @@ private final class NIOSSHSession: SSHTerminal {
         guard channel.isActive else { throw SSHFailure.closed }
         let data = SSHChannelData(type: .channel, data: .byteBuffer(ByteBuffer(bytes: bytes)))
         do { try await channel.writeAndFlush(data) } catch { throw SSHFailure(running: error) }
+    }
+
+    /// And nothing after it, which the command sees as the end of its input.
+    func sendAll(_ bytes: [UInt8]) async throws {
+        try await send(bytes)
+        try await channel.close(mode: .output)
     }
 
     func resize(to size: TerminalSize) async throws {

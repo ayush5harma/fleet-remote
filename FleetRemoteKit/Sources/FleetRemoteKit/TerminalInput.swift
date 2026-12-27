@@ -4,8 +4,6 @@ import Foundation
 /// here: what they send depends on a mode the terminal view keeps track of.
 public enum TerminalKey: Hashable, Sendable {
     case escape, tab, shiftTab, `return`, interrupt
-    /// One character of an answer, without Return: a menu acts on the key itself.
-    case character(Character)
 
     public var bytes: [UInt8] {
         switch self {
@@ -14,7 +12,6 @@ public enum TerminalKey: Hashable, Sendable {
         case .shiftTab: [0x1B, 0x5B, 0x5A]
         case .return: [0x0D]
         case .interrupt: [0x03]
-        case .character(let character): Array(String(character).utf8)
         }
     }
 
@@ -33,10 +30,11 @@ public enum TerminalKey: Hashable, Sendable {
 
 /// A message written in the text field, on its way into a pane.
 public struct ComposedMessage: Hashable, Sendable {
-    public let text: [UInt8]
-    /// Sent on its own a moment later: a program that gets Return in one piece
-    /// with the text takes it for part of a paste and waits for more.
-    public static let submit = TerminalKey.return.bytes
+    public let text: String
+    /// Marked as one paste if the program asked for that, or the first line
+    /// break would submit the message and a tab would complete a word. One plain
+    /// line is typed, so that programs see what they see from a keyboard.
+    public var isPaste: Bool { text.contains { $0 == "\n" || $0 == "\t" } }
 
     /// `nil` when there is nothing to send.
     public init?(_ message: String) {
@@ -47,18 +45,15 @@ public struct ComposedMessage: Hashable, Sendable {
             String.UnicodeScalarView(
                 lines.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control }))
         // Return follows anyway, and dictation likes to end with a space.
-        let trimmed = kept.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        // Marked as one paste, or the first line break would submit the message
-        // and a tab would complete a word. One plain line is typed, so that
-        // programs see what they see from a keyboard.
-        if trimmed.contains(where: { $0 == "\n" || $0 == "\t" }) {
-            let content = trimmed.replacingOccurrences(of: "\n", with: "\r")
-            text = Array("\u{1B}[200~\(content)\u{1B}[201~".utf8)
-        } else {
-            text = Array(trimmed.utf8)
-        }
+        text = kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return nil }
     }
+}
+
+/// An answer to a program that waits for one. Return does not follow: a menu
+/// acts on the key itself. The raw value is tmux's name for the key.
+public enum QuickReply: String, Hashable, Sendable, CaseIterable {
+    case one = "1", two = "2", three = "3", yes = "y", no = "n", escape = "Escape"
 }
 
 /// How the user writes into a pane.

@@ -12,12 +12,10 @@ public enum PaneControl: Hashable, Sendable, CaseIterable {
     case showAll
     /// Another pane of the window, zoomed if the last one was.
     case select
-    /// Ends tmux's copy mode, which scrolling with a finger starts. Text sent
-    /// while it lasts would be read as its commands and not reach the program.
-    case leaveScrollback
 }
 
-/// The panes of the window a terminal shows, in tmux's order.
+/// The panes of the window a terminal shows, in tmux's order. That is the
+/// session's current window, which someone at the host can change.
 public struct WindowPanes: Hashable, Sendable {
     public let panes: [RemotePane.ID]
     public let active: RemotePane.ID

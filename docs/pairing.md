@@ -91,16 +91,21 @@ command is built.
 | This Pane | The pane is zoomed, unless its window has only one. |
 | All Panes | The window is not zoomed. |
 | Next, previous, switch | Another pane is in front, zoomed if the last one was (`select-pane -Z`). |
-| Sending a message | The pane is out of tmux's copy mode, which scrolling starts and which would read a message as commands. |
+
+The app then reads which window of the session is on the screen, because someone
+at the host can change it, and shows that one's panes.
 
 A pane opens zoomed unless the user turned that off. The zoom is made just before
 attaching: `phone-access attach` then selects a pane that is already in front,
 which leaves the zoom alone (measured on tmux 3.8).
 
 A zoom belongs to the window, so everyone attached sees it. The command that
-attaches therefore also puts it back when it ends, on the host, however it ends:
-an app that was killed or lost its network can no longer send anything. Two
-options on the window keep that right, and are removed with it:
+attaches therefore also puts it back when it ends, on the host: an app that was
+killed can no longer send anything. When a phone loses its network, sshd has to
+notice first. By default that can take many minutes; `ClientAliveInterval 15` in
+the host's `sshd_config` makes it less than one. An app that comes back before
+that simply attaches again. Two options on the window keep this right, and are
+removed with it:
 
 - `@fleet_remote_zoomed` says that the app made the zoom. One made at the host is
   left alone.
@@ -108,6 +113,20 @@ options on the window keep that right, and are removed with it:
   that an old one that ends late does not undo the zoom of its successor.
 
 tmux 3.1 or later is needed for this; with an older one a pane opens unzoomed.
+
+## Messages
+
+A message is not typed into the terminal, where it would go to whatever is in
+front when it arrives. The app runs a command that reads the text from its input
+(it is never part of the command) and has tmux do the rest by pane id:
+
+1. end copy mode, which scrolling starts and which would read text as commands;
+2. `load-buffer` and `paste-buffer -d` into the pane, with `-p` if the message
+   has several lines or a tab, so that a program that asked for it sees one paste;
+3. 0.15 seconds later, `send-keys Enter`.
+
+The quick replies are single `send-keys`, without Return. Neither is ever tried
+again after a lost connection, because the host may have acted on it.
 
 ## Hosts without phone-access
 

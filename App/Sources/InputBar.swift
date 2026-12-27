@@ -31,10 +31,9 @@ private struct QuickReplies: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(["1", "2", "3", "y", "n"], id: \.self) { answer in
-                chip(answer, "Answer \(answer)") { controller.reply(.character(Character(answer))) }
+            ForEach(QuickReply.allCases, id: \.self) { reply in
+                chip(reply == .escape ? "esc" : reply.rawValue, "Answer \(reply.rawValue)") { controller.reply(reply) }
             }
-            chip("esc", "Answer Escape") { controller.reply(.escape) }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .disabled(controller.phase != .live)

@@ -29,9 +29,6 @@ final class TerminalController {
     private(set) var pane: RemotePane.ID
     private(set) var window: WindowPanes?
     private(set) var inputMode: InputMode
-    /// What the user is writing; kept here so that it survives a change between
-    /// the narrow and the wide layout.
-    var draft = ""
     private(set) var isSending = false
     private(set) var phase: Phase = .connecting
     var question: Question?
@@ -59,7 +56,6 @@ final class TerminalController {
     private enum Input: Sendable {
         case bytes([UInt8])
         case resize(TerminalSize)
-        case pause(Duration)
     }
 
     init(host: HostModel, route: PaneRoute) {
@@ -226,7 +222,6 @@ final class TerminalController {
                 switch item {
                 case .bytes(let bytes): try? await terminal.send(bytes)
                 case .resize(let size): try? await terminal.resize(to: size)
-                case .pause(let duration): try? await Task.sleep(for: duration)
                 }
             }
         }
@@ -262,7 +257,7 @@ final class TerminalController {
         switch control {
         case .showOnly: wantsFullScreen = true
         case .showAll: wantsFullScreen = false
-        case .look, .select, .leaveScrollback: break
+        case .look, .select: break
         }
         Task {
             do {
@@ -297,18 +292,16 @@ final class TerminalController {
         window = nil
     }
 
-    @discardableResult
-    private func ask(_ control: PaneControl, _ target: RemotePane.ID) async throws -> WindowPanes {
+    private func ask(_ control: PaneControl, _ target: RemotePane.ID) async throws {
         guard let client = host.client else { throw SSHFailure.closed }
         questionsAsked += 1
         let question = questionsAsked
         let answer = try await client.control(control, pane: target)
-        guard question == questionsAsked, !Task.isCancelled else { return answer }
+        guard question == questionsAsked, !Task.isCancelled else { return }
         if window != answer { window = answer }
-        guard pane != answer.active else { return answer }
+        guard pane != answer.active else { return }
         pane = answer.active
         use(InputMode.initial(for: shownPane) { Setting.inputMode(on: host.id, agent: $0) })
-        return answer
     }
 
     // MARK: Input
@@ -317,42 +310,48 @@ final class TerminalController {
 
     func press(_ key: TerminalKey) { send(key.bytes) }
 
+    /// The message field belongs to the pane it names.
+    var draft: String {
+        get { host.drafts[pane] ?? "" }
+        set { host.drafts[pane] = newValue.isEmpty ? nil : newValue }
+    }
+
     /// An answer to a program that waits for one.
-    func reply(_ key: TerminalKey) {
-        Task { _ = await deliver([.bytes(key.bytes)]) }
+    func reply(_ reply: QuickReply) {
+        deliver { [pane] in try await $0.press(reply, in: pane) }
     }
 
     func sendDraft() {
         guard !isSending, let message = ComposedMessage(draft) else { return }
         isSending = true
-        let sent = draft
-        Task {
-            defer { isSending = false }
-            let parts: [Input] = [.bytes(message.text), .pause(.milliseconds(150)), .bytes(ComposedMessage.submit)]
+        let (target, sent) = (pane, draft)
+        deliver {
+            try await $0.type(message, into: target)
+        } done: { arrived in
+            self.isSending = false
             // What was not sent stays in the field, and so does what was
             // written in the meantime.
-            if await deliver(parts), draft == sent { draft = "" }
+            if arrived, self.host.drafts[target] == sent { self.host.drafts[target] = nil }
         }
     }
 
-    private func deliver(_ parts: [Input]) async -> Bool {
-        let target = pane
-        do {
-            // The terminal takes text for whatever is in front by now.
-            guard try await ask(.leaveScrollback, target).active == target else {
-                show("Not sent, because another pane came to the front. Send again if it is the right one.")
-                return false
+    /// Goes on when the user leaves the terminal meanwhile.
+    private func deliver(
+        _ body: @escaping @Sendable (HostClient) async throws -> Void, done: @escaping (Bool) -> Void = { _ in }
+    ) {
+        Task {
+            do {
+                guard let client = host.client else { throw SSHFailure.closed }
+                try await body(client)
+                done(true)
+            } catch HostClient.Failure.mayHaveArrived {
+                show(HostClient.Failure.mayHaveArrived.localizedDescription)
+                done(false)
+            } catch {
+                show("Not sent. \(error.localizedDescription)")
+                done(false)
             }
-        } catch {
-            show("Not sent. \(error.localizedDescription)")
-            return false
         }
-        guard let input else {
-            show("Not sent, because the terminal is not connected.")
-            return false
-        }
-        for part in parts { input.yield(part) }
-        return true
     }
 
     /// The user's choice, remembered for this host and kind of pane.

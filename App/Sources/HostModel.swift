@@ -22,6 +22,11 @@ final class HostModel: Identifiable {
     /// starts over with it and does not sit out a pause meant for the old one.
     private(set) var generation = 0
 
+    /// What the user is writing, for each pane: one that comes to the front
+    /// must not get the words meant for another. Kept here, and in memory only,
+    /// so that it is still there after a look at the list.
+    var drafts: [RemotePane.ID: String] = [:]
+
     @ObservationIgnored private var pace = RefreshPace()
     @ObservationIgnored private var pause: Duration?
     @ObservationIgnored private var lastRefresh: ContinuousClock.Instant?

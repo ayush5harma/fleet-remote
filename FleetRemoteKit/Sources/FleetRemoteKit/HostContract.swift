@@ -39,20 +39,26 @@ public enum HostContract {
     /// the attachment ends: the app may be killed or the network gone, and then
     /// nothing could be sent. The shell's process number marks the attachment:
     /// one that ends late must not undo the zoom of the one that replaced it.
+    ///
+    /// The windows to put back are found by their marks at the end. The pane may
+    /// be gone by then, and another window zoomed: one that came to the front
+    /// meanwhile, or one whose mark a second device removed when it left. Neither
+    /// names an attachment.
     private static func attach(_ pane: String, running command: String, fullScreen: Bool, socket: String?) -> String {
         let begin = tmuxCommands(
-            [["set-option", "-w", "-t", pane, attachedBy, "<pid>"]] + (fullScreen ? showOnly(pane) : [])
-                + [["display-message", "-p", "-t", pane, "#{window_id}"]], socket: socket)
-        // The window's own id, because the pane may be gone by then.
+            [["set-option", "-w", "-t", pane, attachedBy, "<pid>"]] + (fullScreen ? showOnly(pane) : []), socket: socket)
+        let marked = tmuxCommands(
+            [["list-windows", "-a", "-F", "#{?#{||:#{\(attachedBy)},#{\(zoomedHere)}},#{window_id},}"]], socket: socket)
+        let mine = "#{||:#{==:#{\(attachedBy)},<pid>},#{==:#{\(attachedBy)},}}"
         let end = tmuxCommands(
             [
                 [
                     "if-shell", "-F", "-t", "<window>",
-                    "#{&&:#{==:#{\(attachedBy)},<pid>},#{&&:#{window_zoomed_flag},#{==:#{\(zoomedHere)},1}}}",
+                    "#{&&:\(mine),#{&&:#{window_zoomed_flag},#{==:#{\(zoomedHere)},1}}}",
                     "resize-pane -Z -t <window>",
                 ],
                 [
-                    "if-shell", "-F", "-t", "<window>", "#{==:#{\(attachedBy)},<pid>}",
+                    "if-shell", "-F", "-t", "<window>", mine,
                     "set-option -wu -t <window> \(zoomedHere) ; set-option -wu -t <window> \(attachedBy)",
                 ],
             ], socket: socket)
@@ -63,11 +69,13 @@ public enum HostContract {
         }
         return shell(
             """
-            window=$(\(filled(begin)) 2>/dev/null </dev/null)
             trap : HUP TERM
+            \(filled(begin)) >/dev/null 2>&1 </dev/null
             \(command)
             status=$?
-            [ -z "$window" ] || \(filled(end)) >/dev/null 2>&1 </dev/null
+            for window in $(\(marked) 2>/dev/null </dev/null); do
+            \(filled(end)) >/dev/null 2>&1 </dev/null
+            done
             exit $status
             """)
     }
@@ -89,10 +97,12 @@ public enum HostContract {
                 ]
             // -Z keeps the zoom, which moving to another pane ends otherwise.
             case .select: [["select-pane", "-Z", "-t", pane]]
-            case .leaveScrollback:
-                [["if-shell", "-F", "-t", pane, "#{pane_in_mode}", "send-keys -X -t \(pane) cancel"]]
             }
-        let look = ["list-panes", "-t", pane, "-F", "#{pane_id} #{pane_active} #{window_zoomed_flag}"]
+        // The whole session, because another of its windows may be the one on
+        // the screen by now.
+        let look = [
+            "list-panes", "-s", "-t", pane, "-F", "#{window_active} #{pane_id} #{pane_active} #{window_zoomed_flag}",
+        ]
         return shell("exec " + tmuxCommands(act + [look], socket: socket))
     }
 
@@ -108,6 +118,41 @@ public enum HostContract {
         ]
     }
 
+    // MARK: Messages
+
+    /// Puts what it reads into a pane and presses Return there. tmux does it, by
+    /// the pane's id, because keys typed into the terminal go to whatever is in
+    /// front when they arrive, and that can change between the text and Return.
+    static func type(paste: Bool, pane: String, socket: String?) -> String {
+        let buffer = "fleet-remote-"
+        let put = tmuxCommands(
+            [
+                leaveScrollback(pane), ["load-buffer", "-b", buffer + "<pid>", "-"],
+                ["paste-buffer", "-d"] + (paste ? ["-p"] : []) + ["-b", buffer + "<pid>", "-t", pane],
+            ], socket: socket)
+        // The text must not stay behind where the pane was gone.
+        let forget = tmuxCommands([["delete-buffer", "-b", buffer + "<pid>"]], socket: socket)
+        let submit = tmuxCommands([["send-keys", "-t", pane, "Enter"]], socket: socket)
+        // Return goes on its own a moment later: a program that gets it in one
+        // piece with the text takes it for part of a paste and waits for more.
+        return shell(
+            """
+            \(put.replacingOccurrences(of: "<pid>", with: "'\"$$\"'")) || { \(forget.replacingOccurrences(of: "<pid>", with: "'\"$$\"'")) 2>/dev/null; exit 1; }
+            sleep 0.15 || sleep 1
+            exec \(submit)
+            """)
+    }
+
+    static func press(_ reply: QuickReply, pane: String, socket: String?) -> String {
+        shell("exec " + tmuxCommands([leaveScrollback(pane), ["send-keys", "-t", pane, reply.rawValue]], socket: socket))
+    }
+
+    /// Ends tmux's copy mode, which scrolling with a finger starts, and in which
+    /// keys are its commands and do not reach the program.
+    private static func leaveScrollback(_ pane: String) -> [String] {
+        ["if-shell", "-F", "-t", pane, "#{pane_in_mode}", "send-keys -X -t \(pane) cancel"]
+    }
+
     /// Several commands in one call: tmux runs them without letting another
     /// client in between.
     private static func tmuxCommands(_ commands: [[String]], socket: String?) -> String {
@@ -116,10 +161,10 @@ public enum HostContract {
 
     static func parseWindow(_ text: String) -> WindowPanes? {
         let rows = text.split(whereSeparator: \.isNewline).map { $0.split(separator: " ").map(String.init) }
-        guard !rows.isEmpty, rows.allSatisfy({ $0.count == 3 && RemotePane.isValidID($0[0]) }),
-            let active = rows.first(where: { $0[1] == "1" })
-        else { return nil }
-        return WindowPanes(panes: rows.map { $0[0] }, active: active[0], isZoomed: active[2] == "1")
+        guard rows.allSatisfy({ $0.count == 4 && RemotePane.isValidID($0[1]) }) else { return nil }
+        let shown = rows.filter { $0[0] == "1" }
+        guard let active = shown.first(where: { $0[2] == "1" }) else { return nil }
+        return WindowPanes(panes: shown.map { $0[1] }, active: active[1], isZoomed: active[3] == "1")
     }
 
     /// Asks nothing of the host except to answer.

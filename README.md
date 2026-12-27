@@ -55,7 +55,7 @@ If you add a network after pairing, pair again: the link carries only the networ
 
 ## Good to know
 
-- tmux gives a window one size and one zoom, shared by everyone attached. While the phone is attached, the same window on your Mac shrinks and shows the same single pane. It goes back when you leave the terminal, or about 15 seconds after you leave the app. To keep the split view, turn off **Open Panes Full Screen** in Terminal Options.
+- tmux gives a window one size and one zoom, shared by everyone attached. While the phone is attached, the same window on your Mac shrinks and shows the same single pane. It goes back when you leave the terminal, or about 15 seconds after you leave the app. To keep the split view, turn off **Open Panes Full Screen** in Terminal Options. If the phone loses its network, the host has to notice first; `ClientAliveInterval 15` in its `sshd_config` makes that quick.
 - Attaching selects the pane's window for everyone who is attached to that session.
 - The app attaches again when you come back to it.
 - The message field is the first choice for agents and raw keys for everything else. Tap the button at the left of the key row to change; the app remembers your choice for each host, for agents and for everything else separately.

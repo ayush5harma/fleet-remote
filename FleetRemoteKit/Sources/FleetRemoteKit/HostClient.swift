@@ -37,6 +37,8 @@ public actor HostClient {
         case listingFailed(String)
         case listingTooSlow
         case paneNotFound
+        /// The connection failed while a message was on its way.
+        case mayHaveArrived
 
         public var errorDescription: String? {
             switch self {
@@ -44,6 +46,7 @@ public actor HostClient {
             case .listingFailed(let detail): "The host could not list its sessions: \(detail)"
             case .listingTooSlow: "The host is connected but takes too long to list its sessions."
             case .paneNotFound: "tmux could not do that. The pane may be gone."
+            case .mayHaveArrived: "The host did not confirm it. Look at the terminal before you send it again."
             }
         }
     }
@@ -92,6 +95,34 @@ public actor HostClient {
         guard result.status == 0, let window = HostContract.parseWindow(String(decoding: result.output, as: UTF8.self))
         else { throw Failure.paneNotFound }
         return window
+    }
+
+    /// Types a message into a pane, whatever is in front of the terminal, and
+    /// presses Return.
+    public func type(_ message: ComposedMessage, into pane: RemotePane.ID) async throws {
+        guard RemotePane.isValidID(pane) else { throw SSHFailure.requestRefused }
+        try await runOnce(
+            HostContract.type(paste: message.isPaste, pane: pane, socket: host.tmuxSocket), input: Array(message.text.utf8))
+    }
+
+    public func press(_ reply: QuickReply, in pane: RemotePane.ID) async throws {
+        guard RemotePane.isValidID(pane) else { throw SSHFailure.requestRefused }
+        try await runOnce(HostContract.press(reply, pane: pane, socket: host.tmuxSocket))
+    }
+
+    /// Never tried again after a failure, unlike `run`: the host may have acted
+    /// on it and only the answer was lost, and an agent would get it twice.
+    private func runOnce(_ command: String, input: [UInt8]? = nil) async throws {
+        guard let link = current else { throw SSHFailure.closed }
+        let result: CommandResult
+        do {
+            result = try await withTimeout(commandTimeout) { try await link.connection.run(command, input: input) }
+        } catch SSHFailure.requestRefused {
+            throw SSHFailure.requestRefused
+        } catch {
+            throw Failure.mayHaveArrived
+        }
+        guard result.status == 0 else { throw Failure.paneNotFound }
     }
 
     /// Whether the connection still carries data. A phone that changed network
