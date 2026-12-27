@@ -34,6 +34,11 @@ guaranteed response time.
   The terminal is covered first, unless you turn that off in Terminal Options.
   Lists of Macs and sessions, with their names and titles, are not covered.
 - **Where data goes.** Only to the hosts you add.
+- **What is logged.** A release build logs only whether this device's key is in
+  the Secure Enclave or the keychain. A development build (the Debug
+  configuration) also logs the public key, that a pairing question was shown,
+  and connection results with their errors, for a computer on the cable. No
+  build logs the private key, what you type or what a terminal shows.
 
 ## What it does not protect against
 

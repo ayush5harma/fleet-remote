@@ -63,11 +63,15 @@ final class HostModel: Identifiable {
             // The host may have been edited while this was on its way.
             guard client === self.client, !Task.isCancelled else { return }
             if self.listing != listing { self.listing = listing }
+            if self.network != network {
+                DevelopmentLog.note("Listed \(listing.panes.count) panes over \(network.map(String.init(describing:)) ?? "no network")")
+            }
             self.network = network
             problem = nil
             pause = pace.next(after: nil)
         } catch {
             guard client === self.client, !Task.isCancelled else { return }
+            DevelopmentLog.note("Listing failed: \(error)")
             network = nil
             problem =
                 switch error {

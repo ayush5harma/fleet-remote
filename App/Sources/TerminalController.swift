@@ -128,6 +128,7 @@ final class TerminalController {
                 if attempt > 0 { view.resetToInitialState() }
                 attempt = 0
                 phase = .live
+                DevelopmentLog.note("Terminal attached")
                 try await relay(terminal)
                 guard !Task.isCancelled else { return }
                 phase = .ended(
@@ -140,6 +141,7 @@ final class TerminalController {
             } catch {
                 guard !Task.isCancelled else { return }
                 phase = .interrupted(error.localizedDescription)
+                DevelopmentLog.note("Terminal interrupted: \(error)")
                 attempt += 1
                 let delay = Duration.seconds(min(1 << min(attempt - 1, 4), 15))
                 let pause = Task { _ = try? await Task.sleep(for: delay) }

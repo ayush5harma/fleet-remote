@@ -68,6 +68,7 @@ final class AppModel {
         switch key {
         case .success(let key):
             log.notice("Device key ready, kept in the \(key.kind == .secureEnclaveP256 ? "Secure Enclave" : "keychain", privacy: .public)")
+            DevelopmentLog.note("Public key: \(key.authorizedKeysLine)")
         case .failure:
             log.error("Device key could not be read or made")
         }

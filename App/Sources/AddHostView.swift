@@ -141,6 +141,7 @@ struct ConfirmPairingView: View {
                     .disabled(isConflict(review))
                 }
             }
+            .onAppear { DevelopmentLog.note("Pairing question shown: \(title(review))") }
             .alert(secondQuestion(review), isPresented: $askingAgain) {
                 Button("\(verb(review)) Anyway", role: .destructive) { accept(doubleChecked: true) }
                 Button("Cancel", role: .cancel) {}
