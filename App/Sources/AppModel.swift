@@ -36,6 +36,11 @@ final class AppModel {
         }
     }
 
+    enum Sheet: String, Identifiable {
+        case add, key
+        var id: Self { self }
+    }
+    var sheet: Sheet?
     var pendingLink: PendingLink?
     var problem: String?
 

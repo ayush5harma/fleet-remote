@@ -39,6 +39,9 @@ struct SidebarView: View {
                         PaneRow(pane: pane, showsState: host.listing?.source == .phoneAccess)
                             .tag(host.route(to: pane))
                     }
+                    if host.problem == nil, host.listing?.panes.isEmpty != false {
+                        Text(host.listing == nil ? "Connecting" : "No sessions").foregroundStyle(.secondary)
+                    }
                     HostNotice(host: host)
                 } header: {
                     HStack {
@@ -48,10 +51,16 @@ struct SidebarView: View {
                     }
                     .removable(host)
                 }
-                .task(id: host.generation) { await host.keepRefreshing() }
             }
         }
         .listStyle(.sidebar)
+        // On the list, because a section passes its modifiers to its rows: one
+        // loop would run for each of them.
+        .task(id: model.hosts.map { "\($0.id) \($0.generation)" }) {
+            await withTaskGroup(of: Void.self) { group in
+                for host in model.hosts { group.addTask { await host.keepRefreshing() } }
+            }
+        }
         .refreshable { await refreshAll(model.hosts) }
         .overlay { if model.hosts.isEmpty { NoHostsView() } }
         .navigationTitle("Fleet Remote")
@@ -66,20 +75,20 @@ struct SidebarView: View {
 }
 
 struct MainToolbar: ToolbarContent {
-    @Environment(\.showSheet) private var showSheet
+    @Environment(AppModel.self) private var model
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Button("This Device's Key", systemImage: "key") { showSheet(.key) }
+            Button("This Device's Key", systemImage: "key") { model.sheet = .key }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Add a Mac", systemImage: "plus") { showSheet(.add) }
+            Button("Add a Mac", systemImage: "plus") { model.sheet = .add }
         }
     }
 }
 
 private struct NoHostsView: View {
-    @Environment(\.showSheet) private var showSheet
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         ContentUnavailableView {
@@ -87,7 +96,7 @@ private struct NoHostsView: View {
         } description: {
             Text("Add a Mac or Linux host that runs sshd and tmux, on a private network this device is on too.")
         } actions: {
-            Button("Add a Mac") { showSheet(.add) }.buttonStyle(.borderedProminent)
+            Button("Add a Mac") { model.sheet = .add }.buttonStyle(.borderedProminent)
         }
     }
 }

@@ -5,20 +5,13 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var scenePhase
-    @State private var sheet: Sheet?
-
-    enum Sheet: String, Identifiable {
-        case add, key
-        var id: Self { self }
-    }
 
     var body: some View {
         @Bindable var model = model
         Group {
             if width == .compact { compact } else { wide }
         }
-        .environment(\.showSheet) { sheet = $0 }
-        .sheet(item: $sheet) { sheet in
+        .sheet(item: $model.sheet) { sheet in
             switch sheet {
             case .add: AddHostView()
             case .key: DeviceKeyView()
@@ -106,8 +99,4 @@ struct RootView: View {
             }
         }
     }
-}
-
-extension EnvironmentValues {
-    @Entry var showSheet: @MainActor (RootView.Sheet) -> Void = { _ in }
 }

@@ -30,7 +30,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Add a Mac"].firstMatch.tap()
         fill("Address", "127.0.0.1")
         fill("User", values["SCRATCH_USER"]!)
-        fill("Port", values["SCRATCH_PORT"]!, replacing: true)
+        fill("Port", values["SCRATCH_PORT"]!)
         fill("Name", "example-mac")
         app.buttons["Add"].firstMatch.tap()
 
@@ -84,15 +84,10 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     }
 
-    private func fill(_ field: String, _ text: String, replacing: Bool = false) {
+    private func fill(_ field: String, _ text: String) {
         let element = app.textFields["field-\(field)"]
         XCTAssertTrue(element.waitForExistence(timeout: 10))
         element.tap()
-        if replacing {
-            // The cursor lands wherever the tap was; go to the end first.
-            element.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
-            element.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6))
-        }
         element.typeText(text)
     }
 

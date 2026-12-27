@@ -4,6 +4,7 @@ import SwiftTerm
 import SwiftUI
 
 struct TerminalScreen: View {
+    @Environment(\.horizontalSizeClass) private var width
     let controller: TerminalController
 
     var body: some View {
@@ -11,8 +12,9 @@ struct TerminalScreen: View {
             .padding(.horizontal, 4)
             .overlay(alignment: .top) { StatusBanner(controller: controller) }
             .safeAreaBar(edge: .bottom) { KeyRow(controller: controller) }
-            // Under the keyboard as well, whose corners are round.
-            .background { Color.black.ignoresSafeArea() }
+            // Under the keyboard as well, whose corners are round, but not under
+            // a sidebar: that is translucent and would turn dark with it.
+            .background { Color.black.ignoresSafeArea(edges: width == .compact ? .all : .vertical) }
             .navigationTitle(controller.route.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

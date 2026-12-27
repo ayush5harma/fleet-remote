@@ -8,7 +8,7 @@ struct AddHostView: View {
     @State private var name = ""
     @State private var address = ""
     @State private var user = ""
-    @State private var port = "22"
+    @State private var port = ""
     @State private var socket = ""
     @State private var scanning = false
 
@@ -85,7 +85,7 @@ struct AddHostView: View {
         let user = user.trimmingCharacters(in: .whitespaces)
         let name = name.trimmingCharacters(in: .whitespaces)
         let socket = socket.trimmingCharacters(in: .whitespaces)
-        guard HostAddress.isValidHost(address), RemoteHost.isValidUser(user), let port = Int(port),
+        guard HostAddress.isValidHost(address), RemoteHost.isValidUser(user), let port = port.isEmpty ? 22 : Int(port),
             (1...65535).contains(port)
         else { return nil }
         return RemoteHost(

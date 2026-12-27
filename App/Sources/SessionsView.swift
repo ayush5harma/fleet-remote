@@ -141,7 +141,6 @@ extension Color {
 /// What is in the way of this host, and the button that gets it out of the way.
 struct HostNotice: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.showSheet) private var showSheet
     let host: HostModel
 
     var body: some View {
@@ -162,7 +161,7 @@ struct HostNotice: View {
                         Label("This host does not know this device", systemImage: "key").font(.headline)
                         Text("Add this device's public key on the host. The app keeps trying.")
                             .foregroundStyle(.secondary)
-                        Button("Show the Key") { showSheet(.key) }.buttonStyle(.borderedProminent)
+                        Button("Show the Key") { model.sheet = .key }.buttonStyle(.borderedProminent)
                     case .other(let message):
                         Label("Not connected", systemImage: "wifi.exclamationmark").font(.headline)
                         Text(message).foregroundStyle(.secondary)
