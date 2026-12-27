@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Stands in for fleet's `phone-access` on the scratch host.
+
+It answers `sessions --json` and `attach TARGET` as docs/pairing.md describes,
+for the scratch tmux socket only, so the app's use of the contract can be
+tested before (and without) the real command. A pane's state is read from the
+tmux user option @state, which the tests and screenshots set.
+"""
+import json
+import os
+import subprocess
+import sys
+
+SOCKET = os.environ["FLEET_REMOTE_TEST_SOCKET"]
+TMUX = ["tmux", "-u", "-L", SOCKET]
+SEPARATOR = "<|fr|>"
+FIELDS = [
+    "session_id", "session_attached", "window_index", "window_activity", "pane_id", "pane_width", "pane_height",
+    "@state", "pane_current_command", "session_name", "window_name", "pane_title",
+]
+
+
+def sessions():
+    form = SEPARATOR.join("#{%s}" % f for f in FIELDS)
+    text = subprocess.run(TMUX + ["list-panes", "-a", "-F", form], check=True, capture_output=True).stdout.decode()
+    found = {}
+    for line in text.splitlines():
+        # tmux doubles backslashes in names and titles; the contract has the real text.
+        line = line.replace("\\\\", "\\")
+        row = dict(zip(FIELDS, line.split(SEPARATOR, len(FIELDS) - 1)))
+        session = found.setdefault(row["session_id"], {
+            "id": row["session_id"], "name": row["session_name"], "attached": row["session_attached"] != "0",
+            "windows": {}})
+        window = session["windows"].setdefault(row["window_index"], {
+            "index": int(row["window_index"]), "name": row["window_name"], "panes": []})
+        window["panes"].append({
+            "id": row["pane_id"], "title": row["pane_title"], "command": row["pane_current_command"],
+            "state": row["@state"], "activity": int(row["window_activity"]), "width": int(row["pane_width"]),
+            "height": int(row["pane_height"])})
+    for session in found.values():
+        session["windows"] = list(session["windows"].values())
+    networks = [{"name": "tailscale", "state": "up", "address": "192.0.2.10", "dnsName": "example-mac.example"}]
+    print(json.dumps({"version": 1, "host": "example-mac", "networks": networks, "sessions": list(found.values())}))
+
+
+if sys.argv[1:] == ["sessions", "--json"]:
+    sessions()
+elif len(sys.argv) == 3 and sys.argv[1] == "attach":
+    os.execvp("tmux", TMUX + ["attach-session", "-t", sys.argv[2]])
+else:
+    sys.exit("usage: phone-access sessions --json | attach TARGET")

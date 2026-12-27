@@ -1,0 +1,114 @@
+import Foundation
+
+public struct TerminalSize: Hashable, Sendable {
+    public var columns: Int
+    public var rows: Int
+
+    public init(columns: Int, rows: Int) {
+        // A view reports zero while it is laid out, and a zero-sized terminal
+        // makes tmux draw nothing.
+        self.columns = max(columns, 2)
+        self.rows = max(rows, 2)
+    }
+}
+
+public struct CommandResult: Hashable, Sendable {
+    public var status: Int
+    public var output: Data
+    public var errorText: String
+
+    public init(status: Int, output: Data, errorText: String = "") {
+        self.status = status
+        self.output = output
+        self.errorText = errorText
+    }
+}
+
+/// Why a connection or a command did not work, in words the user can act on.
+public enum SSHFailure: Error, Hashable, Sendable, LocalizedError {
+    case unreachable(String)
+    case refused
+    case timedOut
+    case hostKeyUnknown(PresentedHostKey)
+    case hostKeyChanged(presented: PresentedHostKey, pinned: [HostKeyFingerprint])
+    case keyNotAccepted
+    case closed
+    case noCommonAlgorithms
+    case protocolFailure(String)
+    case requestRefused
+    case outputTooLarge
+
+    public var errorDescription: String? {
+        switch self {
+        case .unreachable(let detail):
+            "The host could not be reached (\(detail)). Check that this device and the host are on the same private network."
+        case .refused:
+            "The host answered but refused the connection. Check that Remote Login (sshd) is on and the port is right."
+        case .timedOut:
+            "The host did not answer in time. Check that it is awake and that the private network is connected on both devices."
+        case .hostKeyUnknown(let key):
+            "This host is new. Its key is \(key.fingerprint)."
+        case .hostKeyChanged(let presented, _):
+            "The host's key is not the one this app trusts, so nothing was sent to it. It presented \(presented.fingerprint). If you reinstalled the host, remove it here and pair again; otherwise something else is answering at this address."
+        case .keyNotAccepted:
+            "The host does not accept this device's key yet. Add the public key on the host, then try again."
+        case .closed: "The connection was closed."
+        case .noCommonAlgorithms:
+            "The host and this app share no encryption method. The app needs an Ed25519 or ECDSA host key and AES-GCM."
+        case .protocolFailure(let detail): "The SSH connection failed (\(detail))."
+        case .requestRefused: "The host refused to open a terminal or run a command."
+        case .outputTooLarge: "The host sent more data than a list of sessions can be."
+        }
+    }
+
+    /// The answer came from the right host, or from the only one there is to
+    /// ask about, so the other addresses cannot change it. A changed key is not
+    /// here: that address may belong to another machine by now.
+    var settlesTheRace: Bool {
+        switch self {
+        case .keyNotAccepted, .hostKeyUnknown: true
+        default: false
+        }
+    }
+
+    /// When every address failed, the failure that says most about why: one
+    /// that reached a server beats one that did not.
+    var weight: Int {
+        switch self {
+        case .hostKeyChanged: 9
+        case .hostKeyUnknown: 8
+        case .keyNotAccepted: 7
+        case .noCommonAlgorithms, .requestRefused, .outputTooLarge: 6
+        case .protocolFailure: 5
+        case .closed: 4
+        case .refused: 3
+        case .timedOut: 2
+        case .unreachable: 1
+        }
+    }
+}
+
+/// Opens authenticated connections. The app talks to this, not to NIO, so the
+/// SSH library can be replaced and the rest can be tested without a network.
+public protocol SSHConnector: Sendable {
+    /// Returns only once the host key was checked against `pinned` and the
+    /// device's key was accepted. Must stop promptly when cancelled.
+    func connect(host: String, port: Int, user: String, pinned: [HostKeyFingerprint]) async throws -> any SSHConnection
+}
+
+public protocol SSHConnection: Sendable {
+    func run(_ command: String) async throws -> CommandResult
+    func openTerminal(running command: String, size: TerminalSize) async throws -> any SSHTerminal
+    func close() async
+}
+
+public protocol SSHTerminal: Sendable {
+    /// One consumer. Ends when the command exits; throws when the connection
+    /// was lost while it ran, which is what tells a detach from a drop.
+    var output: AsyncThrowingStream<[UInt8], any Error> { get }
+    /// `nil` until the command has exited.
+    var exitStatus: Int? { get }
+    func send(_ bytes: [UInt8]) async throws
+    func resize(to size: TerminalSize) async throws
+    func close() async
+}
