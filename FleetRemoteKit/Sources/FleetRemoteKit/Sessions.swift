@@ -39,18 +39,55 @@ public struct PlanStep: Hashable, Sendable {
         split(title)?.step
     }
 
-    /// The step, and what the title says besides it.
+    /// Bars and separators that agents draw before the numbers.
+    private static let decoration = Set("▓▒░█■□|·:•-–—".unicodeScalars)
+    private static let decorationSet = CharacterSet(charactersIn: "▓▒░█■□|·:•-–—").union(.whitespaces)
+
+    /// The step, and what the title says besides it. One pass and no regular
+    /// expression: any program can set a title, and a pattern that backtracks
+    /// can be made to run for seconds.
     static func split(_ title: String) -> (step: PlanStep, rest: String)? {
-        let pattern = /^(?:(.*?)[▓▒░█■□|·:•\-–—]+)?\s*(\d{1,3})\/(\d{1,3})(?:\s+(.*))?$/
-        guard let match = try? pattern.firstMatch(in: title), let done = Int(match.2), let total = Int(match.3),
-            total > 0, done <= total
-        else { return nil }
-        let decoration = CharacterSet(charactersIn: "▓▒░█■□|·:•-–—").union(.whitespaces)
-        return (
-            PlanStep(done: done, total: total, name: match.4.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""),
-            match.1.map { $0.trimmingCharacters(in: decoration) } ?? ""
-        )
+        let text = Array(title.unicodeScalars)
+        func string(_ range: Range<Int>) -> String { String(String.UnicodeScalarView(text[range])) }
+        func isSpace(_ index: Int) -> Bool { text[index].properties.isWhitespace }
+
+        /// Up to three digits at `index`, which moves past them.
+        func number(_ index: inout Int) -> Int? {
+            var value: Int?
+            let end = min(index + 3, text.count)
+            while index < end, let digit = text[index].value.checkedDigit {
+                value = (value ?? 0) * 10 + digit
+                index += 1
+            }
+            return value
+        }
+
+        var start = 0
+        while start < text.count {
+            // The numbers count at the start, or after a run of decoration.
+            guard start == 0 || decoration.contains(text[start - 1]) && !decoration.contains(text[start]) else {
+                start += 1
+                continue
+            }
+            var index = start
+            while index < text.count, isSpace(index) { index += 1 }
+            let afterSpaces = index
+            if let done = number(&index), index < text.count, text[index] == "/" {
+                index += 1
+                if let total = number(&index), total > 0, done <= total, index == text.count || isSpace(index) {
+                    let kept = string(0..<start).trimmingCharacters(in: decorationSet)
+                    let name = string(index..<text.count).trimmingCharacters(in: .whitespaces)
+                    return (PlanStep(done: done, total: total, name: name), kept)
+                }
+            }
+            start = max(afterSpaces, start + 1)
+        }
+        return nil
     }
+}
+
+extension UInt32 {
+    fileprivate var checkedDigit: Int? { (48...57).contains(self) ? Int(self) - 48 : nil }
 }
 
 /// One tmux pane, flattened with the session and window it is in: a pane is
@@ -58,47 +95,55 @@ public struct PlanStep: Hashable, Sendable {
 public struct RemotePane: Identifiable, Hashable, Sendable {
     /// tmux's pane id, such as `%1`. It stays the same while the pane lives,
     /// wherever it moves, which is why it is the attach target.
-    public var id: String
-    public var sessionName: String
-    public var sessionAttached: Bool
-    public var windowIndex: Int
-    public var windowName: String
-    public var title: String
-    public var command: String
-    public var state: PaneState
-    public var activity: Date?
-    public var width: Int?
-    public var height: Int?
+    public let id: String
+    public let sessionName: String
+    public let sessionAttached: Bool
+    public let windowIndex: Int
+    public let windowName: String
+    public let title: String
+    public let command: String
+    public let state: PaneState
+    public let activity: Date?
+    public let width: Int?
+    public let height: Int?
+
+    /// Worked out here, once and off the main thread, and not for every row
+    /// that is drawn.
+    public let planStep: PlanStep?
+    /// The title without the plan's numbers and bar, which a row draws itself.
+    public let displayTitle: String
+
+    /// More than a row shows. Names and titles can be set to anything.
+    static let longestText = 256
 
     public init(
         id: String, sessionName: String, sessionAttached: Bool = false, windowIndex: Int = 0, windowName: String = "",
         title: String = "", command: String = "", state: PaneState = .unknown, activity: Date? = nil,
         width: Int? = nil, height: Int? = nil
     ) {
+        // By scalars: one visible character can carry any number of marks.
+        func short(_ text: String) -> String {
+            String(String.UnicodeScalarView(text.unicodeScalars.prefix(Self.longestText)))
+        }
         self.id = id
-        self.sessionName = sessionName
+        self.sessionName = short(sessionName)
         self.sessionAttached = sessionAttached
         self.windowIndex = windowIndex
-        self.windowName = windowName
-        self.title = title
-        self.command = command
+        self.windowName = short(windowName)
+        self.title = short(title)
+        self.command = short(command)
         self.state = state
         self.activity = activity
         self.width = width
         self.height = height
-    }
 
-    /// The title without the plan's numbers and bar, which a row draws itself.
-    public var displayTitle: String {
-        let parts = PlanStep.split(title).map { [$0.rest, $0.step.name].filter { !$0.isEmpty }.joined(separator: ": ") }
-        for candidate in [parts ?? title, windowName, sessionName] {
-            let text = candidate.trimmingCharacters(in: .whitespaces)
-            if !text.isEmpty { return text }
-        }
-        return id
+        let parts = PlanStep.split(self.title)
+        planStep = parts?.step
+        let shown = parts.map { [$0.rest, $0.step.name].filter { !$0.isEmpty }.joined(separator: ": ") }
+        displayTitle =
+            [shown ?? self.title, self.windowName, self.sessionName]
+            .map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? id
     }
-
-    public var planStep: PlanStep? { PlanStep.parse(title) }
 
     /// tmux ids are `%` and digits. Anything else is never put in a command.
     public static func isValidID(_ id: String) -> Bool {

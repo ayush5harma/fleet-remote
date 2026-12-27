@@ -74,6 +74,8 @@ struct SessionTests {
         ("4/6 Run the checks", PlanStep(done: 4, total: 6, name: "Run the checks")),
         ("device-fleet · 1/3", PlanStep(done: 1, total: 3, name: "")),
         ("▓▓▓▓░░ 4/6 Build", PlanStep(done: 4, total: 6, name: "Build")),
+        ("a - b · 2/3 Test it - now", PlanStep(done: 2, total: 3, name: "Test it - now")), ("x -- 1/2", PlanStep(done: 1, total: 2, name: "")),
+        ("1/2x - 2/3 Go", PlanStep(done: 2, total: 3, name: "Go")), ("1000/2000", nil), ("1/ 2", nil), ("-1/2", PlanStep(done: 1, total: 2, name: "")),
         ("fix the 3/4 inch bug", nil), ("7/6 odd", nil), ("0/0", nil), ("src/app/2/3x", nil), ("", nil),
     ])
     func findsPlanSteps(title: String, step: PlanStep?) {
@@ -86,6 +88,31 @@ struct SessionTests {
     ])
     func showsTitlesWithoutTheBar(title: String, shown: String) {
         #expect(RemotePane(id: "%1", sessionName: "s", windowName: "window", title: title).displayTitle == shown)
+    }
+
+    /// Any program can set its pane's title, so a title is hostile input.
+    @Test(arguments: ["-", "- ", "1/", "▓", " ", "a-1/2x", "12/34 -"])
+    func longTitlesAreReadInNoTime(piece: String) throws {
+        let title = String(repeating: piece, count: 100_000 / piece.count)
+        let start = ContinuousClock.now
+        _ = PlanStep.parse(title)
+        let panes = (0..<20).map { ["id": "%\($0)", "title": title, "command": title] }
+        let document: [String: Any] = ["sessions": [["name": title, "windows": [["name": title, "panes": panes]]]]]
+        let listing = try HostContract.decodeSessions(JSONSerialization.data(withJSONObject: document))
+        for pane in listing.panes { _ = (pane.displayTitle, pane.planStep) }
+        #expect(ContinuousClock.now - start < .seconds(1))
+        #expect(listing.panes.count == 20)
+        #expect(listing.panes.allSatisfy { $0.title.unicodeScalars.count <= 256 && $0.command.unicodeScalars.count <= 256 })
+        #expect(listing.panes.allSatisfy { $0.sessionName.unicodeScalars.count <= 256 && $0.windowName.unicodeScalars.count <= 256 })
+
+        let row = ["%1", "0", "0", "0", "80", "24", "h", "h", "sh", "s", "w", title].joined(separator: HostContract.TmuxFormat.separator)
+        #expect(HostContract.parseTmuxPanes(row).panes.first.map { $0.title.unicodeScalars.count <= 256 } == true)
+    }
+
+    /// One visible character can carry any number of marks.
+    @Test func aTitleIsCutByScalarsNotByCharacters() {
+        let title = "a" + String(repeating: "\u{301}", count: 100_000)
+        #expect(RemotePane(id: "%1", sessionName: "s", title: title).title.unicodeScalars.count == 256)
     }
 
     @Test func quotesForTheShell() {
