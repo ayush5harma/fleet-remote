@@ -1,6 +1,7 @@
 import FleetRemoteKit
 import Foundation
 import Observation
+import OSLog
 
 struct PaneRoute: Hashable {
     var host: RemoteHost.ID
@@ -57,6 +58,19 @@ final class AppModel {
         key = Result { [keyStore] in try keyStore.loadOrCreate() }
         book = HostBook(file: .applicationSupportDirectory.appending(path: "hosts.json"))
         showBook()
+        logKeyKind()
+    }
+
+    /// Where the key is kept depends on the device, and this is the only way to
+    /// tell from a computer. The key itself, public half included, stays out.
+    private func logKeyKind() {
+        let log = Logger(subsystem: "io.github.ayush5harma.FleetRemote", category: "key")
+        switch key {
+        case .success(let key):
+            log.notice("Device key ready, kept in the \(key.kind == .secureEnclaveP256 ? "Secure Enclave" : "keychain", privacy: .public)")
+        case .failure:
+            log.error("Device key could not be read or made")
+        }
     }
 
     func host(_ id: RemoteHost.ID) -> HostModel? { hosts.first { $0.id == id } }
