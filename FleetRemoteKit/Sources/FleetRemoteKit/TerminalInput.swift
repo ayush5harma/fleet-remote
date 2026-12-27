@@ -68,10 +68,13 @@ public enum InputMode: String, Hashable, Sendable {
     /// Every key goes to the pane as it is pressed.
     case keys
 
-    /// The last choice on this host wins. Without one, agents get messages and
-    /// everything else gets keys.
-    public static func initial(for pane: RemotePane?, remembered: InputMode?) -> InputMode {
-        remembered ?? (pane?.runsAgent == true ? .composer : .keys)
+    /// Agents get messages and everything else gets keys, until the user chose
+    /// otherwise. The choice counts for its kind of pane only: keys in a shell
+    /// say nothing about how to talk to an agent.
+    /// - Parameter remembered: the last choice for agents, or for the others.
+    public static func initial(for pane: RemotePane?, remembered: (_ agent: Bool) -> InputMode?) -> InputMode {
+        let agent = pane?.runsAgent == true
+        return remembered(agent) ?? (agent ? .composer : .keys)
     }
 }
 

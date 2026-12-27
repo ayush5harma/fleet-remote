@@ -142,11 +142,16 @@ struct TerminalInputTests {
         func pane(_ state: PaneState, _ command: String) -> RemotePane {
             RemotePane(id: "%1", sessionName: "a", command: command, state: state)
         }
-        #expect(InputMode.initial(for: pane(.working, "node"), remembered: nil) == .composer)
-        #expect(InputMode.initial(for: pane(.unknown, "claude"), remembered: nil) == .composer)
-        #expect(InputMode.initial(for: pane(.unknown, "zsh"), remembered: nil) == .keys)
-        #expect(InputMode.initial(for: nil, remembered: nil) == .keys)
-        #expect(InputMode.initial(for: pane(.needsYou, "claude"), remembered: .keys) == .keys)
-        #expect(InputMode.initial(for: pane(.unknown, "zsh"), remembered: .composer) == .composer)
+        #expect(InputMode.initial(for: pane(.working, "node")) { _ in nil } == .composer)
+        #expect(InputMode.initial(for: pane(.unknown, "claude")) { _ in nil } == .composer)
+        #expect(InputMode.initial(for: pane(.unknown, "zsh")) { _ in nil } == .keys)
+        #expect(InputMode.initial(for: nil) { _ in nil } == .keys)
+        // Keys chosen for an agent, and nothing chosen for the rest.
+        let chosen: (Bool) -> InputMode? = { agent in agent ? .keys : nil }
+        #expect(InputMode.initial(for: pane(.needsYou, "claude"), remembered: chosen) == .keys)
+        #expect(InputMode.initial(for: pane(.unknown, "zsh"), remembered: chosen) == .keys)
+        // Messages chosen for a shell do not change what agents get.
+        #expect(InputMode.initial(for: pane(.unknown, "zsh")) { $0 ? nil : .composer } == .composer)
+        #expect(InputMode.initial(for: pane(.done, "claude")) { $0 ? nil : .keys } == .composer)
     }
 }

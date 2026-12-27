@@ -93,8 +93,10 @@ final class AppModel {
             host.askSoonIfUnreachable()
             Task { [client = host.client] in _ = await client?.checkAlive() }
         }
-        terminal?.checkConnection()
+        terminal?.appReturned()
     }
+
+    func appLeft() { terminal?.appLeft() }
 
     func replaceKey() {
         adopt(Result { try keyStore.replace() })
@@ -131,6 +133,7 @@ final class AppModel {
         if openPane?.host == id { openPane = nil }
         if openHost == id { openHost = nil }
         client?.stop()
+        for agent in [true, false] { Setting.setInputMode(nil, on: id, agent: agent) }
     }
 
     func trust(_ presented: PresentedHostKey, for id: RemoteHost.ID, doubleChecked: Bool) {

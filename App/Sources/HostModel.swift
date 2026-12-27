@@ -24,6 +24,7 @@ final class HostModel: Identifiable {
 
     @ObservationIgnored private var pace = RefreshPace()
     @ObservationIgnored private var pause: Duration?
+    @ObservationIgnored private var lastRefresh: ContinuousClock.Instant?
 
     nonisolated let id: RemoteHost.ID
 
@@ -87,9 +88,16 @@ final class HostModel: Identifiable {
     /// Whether the host said no, so that only `tryAgain` asks it again.
     var isStopped: Bool { pace.isStopped }
 
-    /// Runs while a list is on screen; the view's task cancels it otherwise.
+    /// Runs while a list or a terminal of this host is on screen; the view's
+    /// task cancels it otherwise.
     func keepRefreshing() async {
         while !Task.isCancelled, !pace.isStopped {
+            // On iPad both are there, and one question answers both.
+            if let lastRefresh, problem == nil, listing != nil, .now - lastRefresh < .seconds(3) {
+                try? await Task.sleep(for: .seconds(1))
+                continue
+            }
+            lastRefresh = .now
             await refresh()
             guard let pause else { return }
             try? await Task.sleep(for: pause)

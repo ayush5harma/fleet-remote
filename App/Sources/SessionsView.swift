@@ -102,11 +102,13 @@ struct StateWord: View {
     let state: PaneState
 
     var body: some View {
-        Text(word).font(.subheadline.weight(.semibold)).foregroundStyle(color)
+        Text(state.word).font(.subheadline.weight(.semibold)).foregroundStyle(state.color)
     }
+}
 
-    private var word: LocalizedStringKey {
-        switch state {
+extension PaneState {
+    var word: LocalizedStringKey {
+        switch self {
         case .needsYou: "Needs you"
         case .working: "Working"
         case .done: "Done"
@@ -116,8 +118,8 @@ struct StateWord: View {
 
     // Darker than the system colours in light mode: small orange or green text
     // on white is hard to read.
-    private var color: Color {
-        switch state {
+    var color: Color {
+        switch self {
         case .needsYou: Color(light: 0xB34700, dark: 0xFFB05C)
         case .working: Color(light: 0x0A5FB4, dark: 0x7ABBFF)
         case .done: Color(light: 0x1D7A36, dark: 0x6FD88A)

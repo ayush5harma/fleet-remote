@@ -2,7 +2,7 @@ import FleetRemoteKit
 import Network
 import Observation
 import SwiftTerm
-import UIKit
+import SwiftUI
 
 /// One attached pane: the terminal view, the connection behind it, and the loop
 /// that attaches again whenever that connection is lost.
@@ -23,6 +23,16 @@ final class TerminalController {
     }
 
     let route: PaneRoute
+    let host: HostModel
+    /// The pane in front. It starts as the route's and follows the window, which
+    /// anyone attached to it can change.
+    private(set) var pane: RemotePane.ID
+    private(set) var window: WindowPanes?
+    private(set) var inputMode: InputMode
+    /// What the user is writing; kept here so that it survives a change between
+    /// the narrow and the wide layout.
+    var draft = ""
+    private(set) var isSending = false
     private(set) var phase: Phase = .connecting
     var question: Question?
     /// Shown for a few seconds.
@@ -32,23 +42,36 @@ final class TerminalController {
     /// survive a change between the narrow and the wide layout.
     @ObservationIgnored let view: AskingTerminalView
 
-    @ObservationIgnored private let host: HostModel
     @ObservationIgnored private var relay: TerminalRelay?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var networkWatch: Task<Void, Never>?
     @ObservationIgnored private var pause: Task<Void, Never>?
     @ObservationIgnored private var input: AsyncStream<Input>.Continuation?
     @ObservationIgnored private var size = TerminalSize(columns: 80, rows: 24)
+    @ObservationIgnored weak var composer: UITextView?
+    /// What the user wants to see, for when the terminal attaches again.
+    @ObservationIgnored private var wantsFullScreen: Bool
+    /// Counts the questions about the window, so that a slow answer to an old
+    /// one does not undo what a newer one said.
+    @ObservationIgnored private var questionsAsked = 0
+    @ObservationIgnored private var leaving: Task<Void, Never>?
 
     private enum Input: Sendable {
         case bytes([UInt8])
         case resize(TerminalSize)
+        case pause(Duration)
     }
 
     init(host: HostModel, route: PaneRoute) {
         self.host = host
         self.route = route
-        view = AskingTerminalView(frame: .zero, font: .monospacedSystemFont(ofSize: Self.fontSize, weight: .regular))
+        pane = route.pane
+        wantsFullScreen = Setting.opensFullScreen.isOn
+        window = host.listing?.window(around: route.pane, zoomed: Setting.opensFullScreen.isOn)
+        inputMode = InputMode.initial(for: host.listing?.panes.first { $0.id == route.pane }) {
+            Setting.inputMode(on: host.id, agent: $0)
+        }
+        view = AskingTerminalView(frame: .zero, font: .monospacedSystemFont(ofSize: Self.savedFontSize, weight: .regular))
         view.nativeBackgroundColor = .black
         view.nativeForegroundColor = UIColor(white: 0.92, alpha: 1)
         view.overrideUserInterfaceStyle = .dark
@@ -58,6 +81,7 @@ final class TerminalController {
         view.inputAccessoryView = nil
         view.accessibilityIdentifier = "terminal"
         view.ask = { [weak self] in self?.question = .paste($0, $1) }
+        view.takesKeys = inputMode == .keys
         let relay = TerminalRelay(controller: self)
         self.relay = relay
         view.terminalDelegate = relay
@@ -82,6 +106,7 @@ final class TerminalController {
     }
 
     func stop() {
+        leaving?.cancel()
         loop?.cancel()
         networkWatch?.cancel()
         pause?.cancel()
@@ -115,13 +140,52 @@ final class TerminalController {
         }
     }
 
+    // MARK: Leaving the app
+
+    /// tmux gives a window one size and one zoom, so while this stays attached
+    /// the host is stuck with the phone's. iOS lets the app run for about half a
+    /// minute after the user leaves; a short look at another app should not
+    /// cost a reconnection.
+    private static let staysAttached = Duration.seconds(15)
+
+    func appLeft() {
+        guard loop != nil, leaving == nil else { return }
+        if case .ended = phase { return }
+        let time = BackgroundTime { [weak self] in self?.detach() }
+        leaving = Task { [weak self] in
+            defer { time.end() }
+            try? await Task.sleep(for: Self.staysAttached)
+            guard !Task.isCancelled else { return }
+            self?.detach()
+            // The goodbye has to be on its way before iOS stops the app.
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
+    /// Lets go of the terminal and keeps everything else, for `appReturned`.
+    private func detach() {
+        loop?.cancel()
+        loop = nil
+        phase = .connecting
+        DevelopmentLog.note("Detached while away")
+    }
+
+    func appReturned() {
+        leaving?.cancel()
+        leaving = nil
+        guard loop == nil, networkWatch != nil else { return checkConnection() }
+        view.resetToInitialState()
+        loop = Task { [weak self] in await self?.run() }
+    }
+
     private func run() async {
         var attempt = 0
         phase = .connecting
         while !Task.isCancelled {
             do {
                 guard let client = host.client else { throw SSHFailure.closed }
-                let terminal = try await client.attach(to: route.pane, source: route.source, fullScreen: true, size: size)
+                let terminal = try await client.attach(
+                    to: pane, source: route.source, fullScreen: wantsFullScreen, size: size)
                 guard !Task.isCancelled else { return await terminal.close() }
                 // Modes left on by the lost connection, such as mouse reports,
                 // would garble the new one.
@@ -162,26 +226,165 @@ final class TerminalController {
                 switch item {
                 case .bytes(let bytes): try? await terminal.send(bytes)
                 case .resize(let size): try? await terminal.resize(to: size)
+                case .pause(let duration): try? await Task.sleep(for: duration)
                 }
             }
         }
         // The view may have changed size while this was connecting.
         input.yield(.resize(size))
+        var watcher: Task<Void, Never>?
         defer {
             input.finish()
             writer.cancel()
+            watcher?.cancel()
             self.input = nil
         }
         try await withTaskCancellationHandler {
-            for try await bytes in terminal.output { view.feed(byteArray: bytes[...]) }
+            for try await bytes in terminal.output {
+                view.feed(byteArray: bytes[...])
+                // Not before tmux has drawn: until then it is still zooming.
+                if watcher == nil { watcher = Task { [weak self] in await self?.watchWindow() } }
+            }
         } onCancel: {
             Task { await terminal.close() }
         }
     }
 
+    // MARK: Panes
+
+    var shownPane: RemotePane? { host.listing?.panes.first { $0.id == pane } }
+
+    var title: String {
+        shownPane?.displayTitle ?? (pane == route.pane ? route.title : "Pane \(window?.position ?? 1)")
+    }
+
+    func control(_ control: PaneControl, pane target: RemotePane.ID? = nil) {
+        switch control {
+        case .showOnly: wantsFullScreen = true
+        case .showAll: wantsFullScreen = false
+        case .look, .select, .leaveScrollback: break
+        }
+        Task {
+            do {
+                try await ask(control, target ?? pane)
+            } catch HostClient.Failure.paneNotFound {
+                await look()
+            } catch {
+                show("That did not reach the host. \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func watchWindow() async {
+        while !Task.isCancelled {
+            await look()
+            try? await Task.sleep(for: .seconds(4))
+        }
+    }
+
+    private func look() async {
+        // The pane may have closed; the window is then found by another one.
+        for id in [pane] + (window?.panes ?? []).filter({ $0 != pane }) {
+            do {
+                try await ask(.look, id)
+                return
+            } catch HostClient.Failure.paneNotFound {
+                continue
+            } catch {
+                return
+            }
+        }
+        window = nil
+    }
+
+    @discardableResult
+    private func ask(_ control: PaneControl, _ target: RemotePane.ID) async throws -> WindowPanes {
+        guard let client = host.client else { throw SSHFailure.closed }
+        questionsAsked += 1
+        let question = questionsAsked
+        let answer = try await client.control(control, pane: target)
+        guard question == questionsAsked, !Task.isCancelled else { return answer }
+        if window != answer { window = answer }
+        guard pane != answer.active else { return answer }
+        pane = answer.active
+        use(InputMode.initial(for: shownPane) { Setting.inputMode(on: host.id, agent: $0) })
+        return answer
+    }
+
     // MARK: Input
 
     func send(_ bytes: [UInt8]) { input?.yield(.bytes(bytes)) }
+
+    func press(_ key: TerminalKey) { send(key.bytes) }
+
+    /// An answer to a program that waits for one.
+    func reply(_ key: TerminalKey) {
+        Task { _ = await deliver([.bytes(key.bytes)]) }
+    }
+
+    func sendDraft() {
+        guard !isSending, let message = ComposedMessage(draft) else { return }
+        isSending = true
+        let sent = draft
+        Task {
+            defer { isSending = false }
+            let parts: [Input] = [.bytes(message.text), .pause(.milliseconds(150)), .bytes(ComposedMessage.submit)]
+            // What was not sent stays in the field, and so does what was
+            // written in the meantime.
+            if await deliver(parts), draft == sent { draft = "" }
+        }
+    }
+
+    private func deliver(_ parts: [Input]) async -> Bool {
+        let target = pane
+        do {
+            // The terminal takes text for whatever is in front by now.
+            guard try await ask(.leaveScrollback, target).active == target else {
+                show("Not sent, because another pane came to the front. Send again if it is the right one.")
+                return false
+            }
+        } catch {
+            show("Not sent. \(error.localizedDescription)")
+            return false
+        }
+        guard let input else {
+            show("Not sent, because the terminal is not connected.")
+            return false
+        }
+        for part in parts { input.yield(part) }
+        return true
+    }
+
+    /// The user's choice, remembered for this host and kind of pane.
+    func choose(_ mode: InputMode) {
+        Setting.setInputMode(mode, on: host.id, agent: shownPane?.runsAgent == true)
+        let wasTyping = isTyping
+        use(mode)
+        // The new text field exists only after the next layout.
+        if wasTyping { Task { startTyping() } }
+    }
+
+    private func use(_ mode: InputMode) {
+        guard inputMode != mode else { return }
+        inputMode = mode
+        view.takesKeys = mode == .keys
+        if mode == .composer { _ = view.resignFirstResponder() }
+    }
+
+    private var isTyping: Bool { view.isFirstResponder || composer?.isFirstResponder == true }
+
+    func startTyping() {
+        _ = inputMode == .keys ? view.becomeFirstResponder() : composer?.becomeFirstResponder()
+    }
+
+    func toggleKeyboard() {
+        if isTyping {
+            _ = view.resignFirstResponder()
+            composer?.resignFirstResponder()
+        } else {
+            startTyping()
+        }
+    }
 
     func resized(columns: Int, rows: Int) {
         let new = TerminalSize(columns: columns, rows: rows)
@@ -193,6 +396,17 @@ final class TerminalController {
     func toggleControl() {
         controlIsDown.toggle()
         view.controlModifier = controlIsDown
+    }
+
+    /// Control counts for the text field as well, where a letter would
+    /// otherwise become part of the message.
+    /// - Returns: whether `text` was sent as a control character.
+    func sentWithControl(_ text: String) -> Bool {
+        guard controlIsDown else { return false }
+        toggleControl()
+        guard text.count == 1, let bytes = TerminalKey.control(Character(text)) else { return false }
+        send(bytes)
+        return true
     }
 
     fileprivate func controlWasUsed() { controlIsDown = false }
@@ -209,7 +423,7 @@ final class TerminalController {
     }
 
     fileprivate func hostCopied(_ content: Data) {
-        switch HostCopy.decide(content, allowed: UserDefaults.standard.bool(forKey: Setting.hostMayCopy)) {
+        switch HostCopy.decide(content, allowed: Setting.hostMayCopy.isOn) {
         case .copy(let text):
             UIPasteboard.general.string = text
             show("The host copied text to this device's clipboard.")
@@ -231,21 +445,60 @@ final class TerminalController {
     // MARK: Text size
 
     private static let fontKey = "terminalFontSize"
-    static var fontSize: CGFloat {
+    private static var savedFontSize: CGFloat {
         let saved = UserDefaults.standard.double(forKey: fontKey)
         return saved == 0 ? 12 : min(max(saved, 7), 28)
     }
+    private(set) var fontSize = TerminalController.savedFontSize
 
     func changeFontSize(by step: CGFloat) {
-        let size = min(max(Self.fontSize + step, 7), 28)
-        UserDefaults.standard.set(Double(size), forKey: Self.fontKey)
-        view.font = .monospacedSystemFont(ofSize: size, weight: .regular)
+        fontSize = min(max(fontSize + step, 7), 28)
+        UserDefaults.standard.set(Double(fontSize), forKey: Self.fontKey)
+        view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
     }
 }
 
-enum Setting {
-    static let hostMayCopy = "hostMayCopy"
-    static let coversTerminal = "coversTerminal"
+/// The time iOS gives an app to finish after the user left it.
+@MainActor
+private final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(runsOut: @escaping @MainActor () -> Void) {
+        id = UIApplication.shared.beginBackgroundTask { [weak self] in
+            runsOut()
+            self?.end()
+        }
+    }
+
+    func end() {
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+
+/// A switch in Terminal Options.
+enum Setting: String {
+    case hostMayCopy, coversTerminal, opensFullScreen
+
+    var standard: Bool { self != .hostMayCopy }
+    var isOn: Bool { UserDefaults.standard.object(forKey: rawValue) as? Bool ?? standard }
+
+    // MARK: The way of writing, per host
+
+    private static func inputKey(_ host: RemoteHost.ID, _ agent: Bool) -> String {
+        "inputMode.\(agent ? "agents" : "others").\(host)"
+    }
+
+    static func inputMode(on host: RemoteHost.ID, agent: Bool) -> InputMode? {
+        UserDefaults.standard.string(forKey: inputKey(host, agent)).flatMap(InputMode.init)
+    }
+    static func setInputMode(_ mode: InputMode?, on host: RemoteHost.ID, agent: Bool) {
+        UserDefaults.standard.set(mode?.rawValue, forKey: inputKey(host, agent))
+    }
+}
+
+extension AppStorage where Value == Bool {
+    init(_ setting: Setting) { self.init(wrappedValue: setting.standard, setting.rawValue) }
 }
 
 /// Stops text that would run by itself on its way to the host. Everything that
@@ -253,6 +506,10 @@ enum Setting {
 /// row, Cmd-V, the edit menu, and text the keyboard inserts in one piece.
 final class AskingTerminalView: TerminalView {
     var ask: ((String, LinesToPaste) -> Void)?
+    /// Off while the text field is in use: a tap here would otherwise bring up
+    /// a keyboard that types past the message.
+    var takesKeys = true
+    override var canBecomeFirstResponder: Bool { takesKeys && super.canBecomeFirstResponder }
 
     func pasteOrAsk(_ text: String) {
         if let lines = LinesToPaste(text) { ask?(text, lines) } else { pasteText(text) }

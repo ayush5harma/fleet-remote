@@ -6,8 +6,8 @@ import SwiftUI
 struct TerminalScreen: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(Setting.hostMayCopy) private var hostMayCopy = false
-    @AppStorage(Setting.coversTerminal) private var coversTerminal = true
+    @AppStorage(.coversTerminal) private var coversTerminal
+    @State private var showsOptions = false
     @Bindable var controller: TerminalController
 
     var body: some View {
@@ -19,30 +19,25 @@ struct TerminalScreen: View {
                 // picture on disk and shows it to whoever opens the switcher.
                 if coversTerminal, scenePhase != .active { Cover().ignoresSafeArea() }
             }
-            .safeAreaBar(edge: .bottom) { KeyRow(controller: controller) }
+            .safeAreaBar(edge: .top) { PaneBar(controller: controller) }
+            .safeAreaBar(edge: .bottom) { InputBar(controller: controller) }
             // Under the keyboard as well, whose corners are round, but not under
             // a sidebar: that is translucent and would turn dark with it.
             .background { Color.black.ignoresSafeArea(edges: width == .compact ? .all : .vertical) }
-            .navigationTitle(controller.route.title)
+            .navigationTitle(controller.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu("Terminal Options", systemImage: "textformat.size") {
-                        Button("Larger Text", systemImage: "plus") { controller.changeFontSize(by: 1) }
-                        Button("Smaller Text", systemImage: "minus") { controller.changeFontSize(by: -1) }
-                        Divider()
-                        Toggle("Let the Host Copy to This Device", systemImage: "doc.on.clipboard", isOn: $hostMayCopy)
-                        Toggle("Hide in the App Switcher", systemImage: "eye.slash", isOn: $coversTerminal)
-                    }
+                    Button("Terminal Options", systemImage: "textformat.size") { showsOptions = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Keyboard", systemImage: "keyboard") {
-                        let view = controller.view
-                        _ = view.isFirstResponder ? view.resignFirstResponder() : view.becomeFirstResponder()
-                    }
+                    Button("Keyboard", systemImage: "keyboard") { controller.toggleKeyboard() }
                 }
             }
             .toolbarColorScheme(.dark, for: .navigationBar)
+            .sheet(isPresented: $showsOptions) { TerminalOptionsView(controller: controller) }
+            // The states behind the pane bar and the quick replies.
+            .task(id: controller.host.generation) { await controller.host.keepRefreshing() }
             .alert(
                 questionTitle, isPresented: Binding(get: { controller.question != nil }, set: { if !$0 { controller.question = nil } }),
                 presenting: controller.question
@@ -98,7 +93,7 @@ private struct TerminalHost: UIViewRepresentable {
             super.didMoveToWindow()
             // With a hardware keyboard, typing should just work. Without one, the
             // on-screen keyboard would cover what the user came to read.
-            if window != nil, GCKeyboard.coalesced != nil { _ = controller?.view.becomeFirstResponder() }
+            if window != nil, GCKeyboard.coalesced != nil { controller?.startTyping() }
         }
     }
 
@@ -143,76 +138,5 @@ private struct StatusBanner: View {
             .glassEffect(.regular, in: .rect(cornerRadius: 20))
             .padding()
             .environment(\.colorScheme, .dark)
-    }
-}
-
-/// The keys a phone keyboard does not have.
-private struct KeyRow: View {
-    let controller: TerminalController
-
-    var body: some View {
-        HStack(spacing: 0) {
-            key("esc", "Escape") { $0.send([0x1B]) }
-            key("tab", "Tab") { $0.send([0x09]) }
-            Button {
-                controller.toggleControl()
-            } label: {
-                Text("ctrl")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(controller.controlIsDown ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .capsule)
-                    .foregroundStyle(controller.controlIsDown ? .black : .white)
-            }
-            .accessibilityLabel("Control")
-            .accessibilityIdentifier("key-Control")
-            .accessibilityHint("Applies to the next key")
-            .accessibilityAddTraits(controller.controlIsDown ? .isSelected : [])
-            arrow("arrow.left", "Left") { $0.sendKeyLeft() }
-            arrow("arrow.down", "Down") { $0.sendKeyDown() }
-            arrow("arrow.up", "Up") { $0.sendKeyUp() }
-            arrow("arrow.right", "Right") { $0.sendKeyRight() }
-            key(symbol: "return", "Return") { $0.send([0x0D]) }
-            // Apple's own button: reading the clipboard any other way asks for
-            // permission each time.
-            PasteButton(payloadType: String.self) { texts in
-                let text = texts.joined(separator: "\n")
-                Task { @MainActor in controller.paste(text) }
-            }
-            .labelStyle(.iconOnly)
-            .buttonBorderShape(.capsule)
-            .tint(Color(white: 0.25))
-            .frame(maxWidth: .infinity, minHeight: 44)
-        }
-        .buttonStyle(.plain)
-        .font(.callout.weight(.medium))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 6)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .frame(maxWidth: 620)
-        .padding(.horizontal, 8)
-        .padding(.bottom, 6)
-        .environment(\.colorScheme, .dark)
-        // Nine keys must fit the narrowest phone, so they cannot grow far.
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .disabled(controller.phase != .live)
-    }
-
-    private func key(_ text: String, _ name: String, action: @escaping (TerminalView) -> Void) -> some View {
-        Button { action(controller.view) } label: { Text(text).keyShape() }
-            .accessibilityLabel(name).accessibilityIdentifier("key-\(name)")
-    }
-
-    private func key(symbol: String, _ name: String, action: @escaping (TerminalView) -> Void) -> some View {
-        Button { action(controller.view) } label: { Image(systemName: symbol).keyShape() }
-            .accessibilityLabel(name).accessibilityIdentifier("key-\(name)")
-    }
-
-    private func arrow(_ symbol: String, _ name: String, action: @escaping (TerminalView) -> Void) -> some View {
-        key(symbol: symbol, name, action: action).buttonRepeatBehavior(.enabled)
-    }
-}
-
-extension View {
-    fileprivate func keyShape() -> some View {
-        frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
     }
 }

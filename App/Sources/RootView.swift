@@ -31,9 +31,13 @@ struct RootView: View {
             Text($0)
         }
         .onChange(of: scenePhase) {
-            guard scenePhase == .active else { return }
-            model.reloadIfNeeded()
-            model.checkConnections()
+            switch scenePhase {
+            case .active:
+                model.reloadIfNeeded()
+                model.checkConnections()
+            case .background: model.appLeft()
+            default: break
+            }
         }
     }
 
