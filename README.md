@@ -6,11 +6,13 @@ See every tmux session on your Macs from an iPhone or iPad, see which one is wai
 
 It is made for coding agents (Claude Code, Codex and others) that run in tmux while you are away from the desk. It connects over plain SSH, on a private network such as Tailscale or NetBird that your phone and your Mac share.
 
+<p align="center"><img src="docs/screenshots/ipad-terminal.png" width="720" alt="iPad: sessions in the sidebar, the terminal beside them"></p>
+
 This is early software. It has been run in the simulator, not yet on a real device. See [what is not proven](#not-proven-yet).
 
-| Sessions | Terminal |
-| --- | --- |
-| <img src="docs/screenshots/iphone-sessions.png" width="280" alt="A list of sessions; the one that needs you is first"> | <img src="docs/screenshots/iphone-typing.png" width="280" alt="A terminal attached to a tmux pane, with a row of extra keys above the keyboard"> |
+| Sessions | Terminal | Connection lost |
+| --- | --- | --- |
+| <img src="docs/screenshots/iphone-sessions.png" width="240" alt="A list of sessions; the one that needs you is first"> | <img src="docs/screenshots/iphone-typing.png" width="240" alt="A terminal attached to a tmux pane, with a row of extra keys above the keyboard"> | <img src="docs/screenshots/iphone-reconnecting.png" width="240" alt="The same terminal after the connection dropped, with a notice that says so"> |
 
 ## What it does
 
@@ -33,7 +35,7 @@ A Mac set up by [fleet](https://github.com/ayush5harma/fleet) will add pairing b
 ## Set up a host
 
 1. In the app, tap the key button and copy **This Device's Key**.
-2. On the host, add it as one line to `~/.ssh/authorized_keys`. With fleet, run `phone-access add-key` and paste it.
+2. On the host, add it as one line to `~/.ssh/authorized_keys`. With fleet, run `phone-access add-key`, paste it and do the step it prints.
 3. In the app, tap **+**. Scan the code that `phone-access pair` shows, or type the address, user and port.
 4. If you typed it, the app shows the host's key and asks if you trust it. Compare it with the host:
 
@@ -41,7 +43,7 @@ A Mac set up by [fleet](https://github.com/ayush5harma/fleet) will add pairing b
    for key in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$key"; done
    ```
 
-To remove a device's access, delete its line from `~/.ssh/authorized_keys`.
+To remove a device's access, delete its line from `~/.ssh/authorized_keys`. With fleet, use `phone-access remove-key`, because fleet writes that file.
 
 ## Good to know
 
@@ -56,8 +58,8 @@ There is no App Store version. [Build it](CONTRIBUTING.md) with Xcode, or run `s
 
 ## Not proven yet
 
-- Nothing has run on a real iPhone or iPad. That includes the camera, a change of network, and Tailscale or NetBird on the phone.
-- The `phone-access` contract is tested against a stand-in, `scripts/fake-phone-access`, not the real command.
+- Nothing has run on a real iPhone or iPad. That includes the camera, a hardware keyboard, a change of network, and Tailscale or NetBird on the phone.
+- The tests and the app's walkthrough use a stand-in for `phone-access`, `scripts/fake-phone-access`. Both were also run once against a development copy of the real command (package tests, and the walkthrough on iPad). Pairing in the app, by scanning or pasting, was not.
 
 ## More
 
