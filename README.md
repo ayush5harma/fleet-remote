@@ -1,6 +1,6 @@
 # Fleet Remote
 
-<p align="center"><img src="docs/app-icon.png" width="112" height="112" alt="A grid of four panes, one lit, with a signal arc"></p>
+<p align="center"><img src="docs/app-icon.png" width="112" height="112" alt="A glass orb with a terminal prompt on its visor and a signal leaving it"></p>
 
 See every tmux session on your Macs from an iPhone or iPad, see which one is waiting for you, and attach to it.
 
