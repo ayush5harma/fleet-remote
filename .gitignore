@@ -6,3 +6,4 @@ DerivedData/
 .DS_Store
 *.ipa
 xcuserdata/
+App/Info.plist
