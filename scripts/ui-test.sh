@@ -34,22 +34,29 @@ codesign --force --sign - "$scratch/bin/claude" 2>/dev/null || true
 cat >"$scratch/demo" <<'EOF'
 PS1='$ '
 clear
-printf '\033[1m%s\033[0m\n\n' "Release 2.4"
-printf '  \033[32m[x]\033[0m Update the changelog\n  \033[32m[x]\033[0m Run the test suite: 214 passed\n  \033[33m[ ]\033[0m Tag and publish\n\n'
-printf '\033[33mApprove the plan before I tag the release?\033[0m\n\n'
+printf "$SCREEN"
 EOF
-pane() { # window name, title, state
-  tm new-window -t work -n "$1" -e BASH_SILENCE_DEPRECATION_WARNING=1 "$scratch/bin/claude --noprofile --rcfile $scratch/demo -i"
-  tm select-pane -t "work:$1" -T "$2"
-  tm set-option -p -t "work:$1" @fleet_state "$3"
+shell="$scratch/bin/claude --noprofile --rcfile $scratch/demo -i"
+agent() { # title, state, what the screen says: a pane beside the others
+  if [ -z "${window:-}" ]; then
+    window=$(tm new-window -d -t work -n agents -P -F '#{window_id}' -e "SCREEN=$3" -e BASH_SILENCE_DEPRECATION_WARNING=1 "$shell")
+    pane=$(tm display-message -p -t "$window" '#{pane_id}')
+  else
+    pane=$(tm split-window -d -t "$window" -P -F '#{pane_id}' -e "SCREEN=$3" -e BASH_SILENCE_DEPRECATION_WARNING=1 "$shell")
+    tm select-layout -t "$window" tiled >/dev/null
+  fi
+  tm select-pane -t "$pane" -T "$1"
+  tm set-option -p -t "$pane" @fleet_state "$2"
 }
 tm set-option -g status-right "" \; set-option -g default-shell /bin/sh \; set-option -g allow-rename off
 tm new-session -d -s work -n shell /bin/sh
 tm select-pane -t work:shell -T "Shell"
 tm kill-session -t scratch
-pane docs "Docs pass" done
-pane build "▓▓▓▓░░ 4/6 Run the checks" working
-pane release "Approve the release plan?" needs-you
+agent "Docs pass" done '\033[1mDocs pass\033[0m\n\n  12 pages checked\n  2 links fixed\n\n'
+agent "▓▓▓▓░░ 4/6 Run the checks" working '\033[1mRun the checks\033[0m\n\n  \033[32mok\033[0m  lint\n  \033[32mok\033[0m  unit tests\n  \033[33m..\033[0m  build\n\n'
+agent "Approve the release plan?" needs-you '\033[1mRelease 2.4\033[0m\n\n  \033[32m[x]\033[0m Update the changelog\n  \033[32m[x]\033[0m Run the test suite: 214 passed\n  \033[33m[ ]\033[0m Tag and publish\n\n\033[33mApprove the plan before I tag the release?\033[0m\n\n  1. Yes\n  2. Yes, and publish\n  3. No, tell me what to change\n\n'
+release=$pane
+agent "Translate the strings" working '\033[1mTranslate the strings\033[0m\n\n  de  148 of 148\n  fr   61 of 148\n\n'
 tm select-window -t work:shell
 
 # Plays the network failing: every connection dies and nothing listens for a
@@ -83,11 +90,15 @@ TEST_RUNNER_SCRATCH_DIR=$scratch TEST_RUNNER_SHOTS_DIR=$shots TEST_RUNNER_SCRATC
   xcodebuild test -project FleetRemote.xcodeproj -scheme FleetRemote -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/dd -skipPackagePluginValidation ARCHS=arm64 >build/ui-test.log 2>&1 || status=$?
 
-screen=$(tm capture-pane -p -t work:release)
-for expected in typed-42 after-49 again-64 cancelled-81 pasted-9 second-25; do
+screen=$(tm capture-pane -p -S - -t "$release")
+for expected in composed-12 typed-42 after-49 again-64 cancelled-81 pasted-9 second-25; do
   if grep -qx "$expected" <<<"$screen"; then echo "arrived in tmux: $expected"; else echo "MISSING in tmux: $expected"; status=1; fi
 done
 [ "$(grep -cx pasted-9 <<<"$screen")" -le 1 ] || { echo "the refused paste ran"; status=1; }
+# The app is gone by now, and nothing told the host to zoom out.
+layout=$(tm display-message -p -t "$release" '#{window_zoomed_flag} of #{window_panes} panes')
+echo "zoomed after the app ended: $layout"
+[ "$layout" = "0 of 4 panes" ] || status=1
 grep -E "error:|Test Case .*(passed|failed)|\*\* TEST" build/ui-test.log | sort -u || true
 [ $status = 0 ] || { echo "--- the pane:"; echo "$screen"; echo "--- sshd:"; tail -15 "$scratch/sshd.log"; }
 exit $status

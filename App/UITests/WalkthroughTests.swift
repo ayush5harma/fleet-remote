@@ -52,8 +52,19 @@ final class WalkthroughTests: XCTestCase {
         waitUntilEnabled(escape)
         pause(1)
         save("terminal")
+        try movesBetweenPanes()
 
-        showKeyboard()
+        // An agent's pane opens with the message field.
+        let composer = app.textViews["composer"]
+        composer.tap()
+        composer.typeText("echo composed-$((3*4))")
+        save("composer")
+        app.buttons["composer-send"].tap()
+        pause(1)
+        XCTAssertEqual(composer.value as? String ?? "", "")
+        app.buttons["input-mode"].tap()
+        XCTAssertTrue(composer.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard moves on to the terminal")
         app.typeText("echo typed-$((6*7))\n")
         // Control applies to the next key only: this must interrupt sleep, and
         // the line after it must arrive as plain text.
@@ -81,6 +92,30 @@ final class WalkthroughTests: XCTestCase {
         try pasteAsksFirst()
         aLinkPosingAsASavedMacIsStopped()
         saveAppSwitcher()
+    }
+
+    private func movesBetweenPanes() throws {
+        let zoom = app.buttons["pane-zoom"]
+        let switcher = app.buttons["pane-switcher"]
+        XCTAssertEqual(zoom.label, "Zoom Out to All Panes", "a pane opens full screen")
+        zoom.tap()
+        XCTAssertTrue(app.buttons["Zoom In to This Pane"].waitForExistence(timeout: 5))
+        pause(1)
+        save("all-panes")
+        zoom.tap()
+        XCTAssertTrue(app.buttons["Zoom Out to All Panes"].waitForExistence(timeout: 5))
+        let start = try XCTUnwrap(switcher.value as? String)
+        app.buttons["Next Pane"].tap()
+        expect(switcher, toHaveValueOtherThan: start)
+        XCTAssertEqual(zoom.label, "Zoom Out to All Panes", "the next pane is full screen too")
+        app.buttons["Previous Pane"].tap()
+        let back = expectation(for: NSPredicate(format: "value == %@", start), evaluatedWith: switcher)
+        wait(for: [back], timeout: 5)
+        pause(1)
+    }
+
+    private func expect(_ element: XCUIElement, toHaveValueOtherThan old: String) {
+        wait(for: [expectation(for: NSPredicate(format: "value != %@", old), evaluatedWith: element)], timeout: 5)
     }
 
     /// scripts/ui-test.sh put two commands on the clipboard.
