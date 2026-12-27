@@ -80,6 +80,14 @@ struct SessionTests {
         #expect(PlanStep.parse(title) == step)
     }
 
+    @Test(arguments: [
+        ("▓▓▓▓░░ 4/6 Build", "Build"), ("device-fleet · 1/3", "device-fleet"), ("release: 2/5 Tag it", "release: Tag it"),
+        ("4/6", "window"), ("fix the 3/4 inch bug", "fix the 3/4 inch bug"), ("  ", "window"),
+    ])
+    func showsTitlesWithoutTheBar(title: String, shown: String) {
+        #expect(RemotePane(id: "%1", sessionName: "s", windowName: "window", title: title).displayTitle == shown)
+    }
+
     @Test func quotesForTheShell() {
         #expect(HostContract.quote("it's") == #"'it'\''s'"#)
         #expect(HostContract.listWithTmux(socket: "a b").contains("-L"))

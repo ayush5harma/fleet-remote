@@ -36,11 +36,20 @@ public struct PlanStep: Hashable, Sendable {
     /// Only at the start of the title or right after a progress bar or a
     /// separator: "fix the 3/4 inch bug" is a title, not a plan.
     public static func parse(_ title: String) -> PlanStep? {
-        let pattern = /(?:^|[▓▒░█■□|·:•\-–—])\s*(\d{1,3})\/(\d{1,3})(?:\s+(.*))?$/
-        guard let match = try? pattern.firstMatch(in: title), let done = Int(match.1), let total = Int(match.2),
+        split(title)?.step
+    }
+
+    /// The step, and what the title says besides it.
+    static func split(_ title: String) -> (step: PlanStep, rest: String)? {
+        let pattern = /^(?:(.*?)[▓▒░█■□|·:•\-–—]+)?\s*(\d{1,3})\/(\d{1,3})(?:\s+(.*))?$/
+        guard let match = try? pattern.firstMatch(in: title), let done = Int(match.2), let total = Int(match.3),
             total > 0, done <= total
         else { return nil }
-        return PlanStep(done: done, total: total, name: match.3.map { $0.trimmingCharacters(in: .whitespaces) } ?? "")
+        let decoration = CharacterSet(charactersIn: "▓▒░█■□|·:•-–—").union(.whitespaces)
+        return (
+            PlanStep(done: done, total: total, name: match.4.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""),
+            match.1.map { $0.trimmingCharacters(in: decoration) } ?? ""
+        )
     }
 }
 
@@ -79,8 +88,10 @@ public struct RemotePane: Identifiable, Hashable, Sendable {
         self.height = height
     }
 
+    /// The title without the plan's numbers and bar, which a row draws itself.
     public var displayTitle: String {
-        for candidate in [title, windowName, sessionName] {
+        let parts = PlanStep.split(title).map { [$0.rest, $0.step.name].filter { !$0.isEmpty }.joined(separator: ": ") }
+        for candidate in [parts ?? title, windowName, sessionName] {
             let text = candidate.trimmingCharacters(in: .whitespaces)
             if !text.isEmpty { return text }
         }
