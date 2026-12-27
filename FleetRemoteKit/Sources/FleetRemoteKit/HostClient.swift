@@ -12,6 +12,7 @@ public actor HostClient {
     private let connector: any SSHConnector
     private let connectTimeout: Duration
     private let commandTimeout: Duration
+    private let probeTimeout: Duration
     private var current: Link?
     private var connecting: Task<Link, any Error>?
     /// Learnt from the first listing, so that a host without `phone-access` is
@@ -20,12 +21,13 @@ public actor HostClient {
 
     public init(
         host: RemoteHost, connector: any SSHConnector, connectTimeout: Duration = .seconds(8),
-        commandTimeout: Duration = .seconds(10)
+        commandTimeout: Duration = .seconds(10), probeTimeout: Duration = .seconds(4)
     ) {
         self.host = host
         self.connector = connector
         self.connectTimeout = connectTimeout
         self.commandTimeout = commandTimeout
+        self.probeTimeout = probeTimeout
         // `phone-access` works on tmux's default socket only.
         lacksPhoneAccess = host.tmuxSocket?.isEmpty == false
     }
@@ -33,11 +35,13 @@ public actor HostClient {
     public enum Failure: Error, Hashable, LocalizedError {
         case noTmux
         case listingFailed(String)
+        case listingTooSlow
 
         public var errorDescription: String? {
             switch self {
             case .noTmux: "tmux is not installed on this host, or not where the app looks for it."
             case .listingFailed(let detail): "The host could not list its sessions: \(detail)"
+            case .listingTooSlow: "The host is connected but takes too long to list its sessions."
             }
         }
     }
@@ -79,10 +83,14 @@ public actor HostClient {
     /// Whether the connection still carries data. A phone that changed network
     /// or slept keeps a socket that looks open and leads nowhere. Closes a dead
     /// one, so that the next use connects again.
-    public func checkAlive(within limit: Duration = .seconds(4)) async -> Bool {
+    public func checkAlive() async -> Bool {
         guard let link = current else { return false }
+        return await answers(link)
+    }
+
+    private func answers(_ link: Link) async -> Bool {
         do {
-            _ = try await withTimeout(limit) { try await link.connection.run(HostContract.probe) }
+            _ = try await withTimeout(probeTimeout) { try await link.connection.run(HostContract.probe) }
             return true
         } catch {
             await drop(link)
@@ -113,6 +121,9 @@ public actor HostClient {
         do {
             return try await body(link.connection)
         } catch let failure as SSHFailure where failure != .requestRefused && failure != .outputTooLarge {
+            // The terminal shares this connection. A command that takes too long
+            // must not end it, unless nothing else gets through either.
+            if failure == .timedOut, await answers(link) { throw Failure.listingTooSlow }
             await drop(link)
             guard reused else { throw failure }
             return try await body(try await connect().connection)

@@ -61,6 +61,15 @@ public enum SSHFailure: Error, Hashable, Sendable, LocalizedError {
         }
     }
 
+    /// Trying again by itself would only repeat the refusal, and every refusal
+    /// counts against this device at the host.
+    public var needsTheUser: Bool {
+        switch self {
+        case .hostKeyChanged, .hostKeyUnknown, .keyNotAccepted, .requestRefused, .noCommonAlgorithms: true
+        default: false
+        }
+    }
+
     /// When every address failed, the failure that says most about why: one
     /// that reached a server beats one that did not.
     var weight: Int {
@@ -92,10 +101,36 @@ public protocol SSHConnection: Sendable {
     func close() async
 }
 
+/// What a terminal prints. Taking a chunk is what lets the host send more.
+public struct TerminalOutput: AsyncSequence, Sendable {
+    public typealias Element = [UInt8]
+    public typealias Failure = any Error
+    let stream: AsyncThrowingStream<[UInt8], any Error>
+    let consumed: @Sendable (Int) -> Void
+
+    public func makeAsyncIterator() -> AsyncIterator {
+        AsyncIterator(base: stream.makeAsyncIterator(), consumed: consumed)
+    }
+
+    public struct AsyncIterator: AsyncIteratorProtocol {
+        var base: AsyncThrowingStream<[UInt8], any Error>.Iterator
+        let consumed: @Sendable (Int) -> Void
+
+        public mutating func next() async throws -> [UInt8]? {
+            try await next(isolation: nil)
+        }
+        public mutating func next(isolation actor: isolated (any Actor)?) async throws -> [UInt8]? {
+            guard let bytes = try await base.next(isolation: actor) else { return nil }
+            consumed(bytes.count)
+            return bytes
+        }
+    }
+}
+
 public protocol SSHTerminal: Sendable {
     /// One consumer. Ends when the command exits; throws when the connection
     /// was lost while it ran, which is what tells a detach from a drop.
-    var output: AsyncThrowingStream<[UInt8], any Error> { get }
+    var output: TerminalOutput { get }
     /// `nil` until the command has exited.
     var exitStatus: Int? { get }
     func send(_ bytes: [UInt8]) async throws

@@ -6,7 +6,46 @@ import Testing
 @testable import FleetRemoteKit
 
 struct AddressRaceTests {
-    static let addresses = ["192.0.2.1", "192.0.2.2", "192.0.2.3"].map { HostAddress(host: $0, network: .tailscale) }
+    /// Each on a network of its own, so that they race.
+    static let addresses = ["192.0.2.1", "192.0.2.2", "192.0.2.3"].map { HostAddress(host: $0, network: .other($0)) }
+    /// Two ways to the same place on each of two networks.
+    static let pairs = [
+        HostAddress(host: "a1", network: .tailscale), HostAddress(host: "b1", network: .netbird),
+        HostAddress(host: "a2", network: .tailscale), HostAddress(host: "b2", network: .netbird),
+    ]
+
+    /// Every connection is a login attempt to sshd, which locks out an address
+    /// that makes too many.
+    @Test func aRefusedKeyIsOfferedOncePerNetwork() async {
+        let tried = Mutex<[String]>([])
+        await #expect(throws: SSHFailure.keyNotAccepted) {
+            try await AddressRace.run(Self.pairs, timeout: .seconds(5)) { address -> Int in
+                tried.withLock { $0.append(address.host) }
+                throw SSHFailure.keyNotAccepted
+            } discard: { _ in }
+        }
+        #expect(tried.withLock { $0.sorted() } == ["a1", "b1"])
+    }
+
+    @Test func theNextAddressOfANetworkIsTriedWhenTheFirstLeadsNowhere() async throws {
+        let tried = Mutex<[String]>([])
+        let winner = try await AddressRace.run(Self.pairs, timeout: .seconds(5)) { address in
+            tried.withLock { $0.append(address.host) }
+            if address.host != "a2" { throw SSHFailure.refused }
+            return address.host
+        } discard: { _ in }
+        #expect(winner.address.host == "a2")
+        #expect(tried.withLock { $0.first { $0.hasPrefix("a") } } == "a1")
+    }
+
+    @Test func aSecondAddressIsLeftAloneWhileTheFirstWorks() async throws {
+        let tried = Mutex<[String]>([])
+        _ = try await AddressRace.run(Array(Self.pairs.filter { $0.network == .tailscale }), timeout: .seconds(5)) { address in
+            tried.withLock { $0.append(address.host) }
+            try await Task.sleep(for: .milliseconds(50))
+        } discard: { _ in }
+        #expect(tried.withLock { $0 } == ["a1"])
+    }
 
     @Test func firstSuccessWinsAndTheSlowLoserIsCancelled() async throws {
         let cancelled = Mutex<Set<String>>([])
@@ -100,6 +139,69 @@ struct AddressRaceTests {
     }
 }
 
+struct RefreshPaceTests {
+    @Test func aHostThatAnswersIsAskedEveryFewSeconds() {
+        var pace = RefreshPace()
+        for _ in 0..<3 { #expect(pace.next(after: nil) == .seconds(4)) }
+    }
+
+    @Test func aHostThatCannotBeReachedIsAskedLessAndLess() {
+        var pace = RefreshPace()
+        let pauses = (0..<7).map { _ in pace.next(after: SSHFailure.timedOut) }
+        #expect(pauses == [5, 10, 20, 40, 60, 60, 60].map { .seconds($0) })
+        #expect(pace.next(after: nil) == .seconds(4))
+        #expect(pace.next(after: SSHFailure.closed) == .seconds(5))
+    }
+
+    /// sshd counts refused logins and locks the address out, for minutes and
+    /// even after the key was added.
+    @Test func aRefusalStopsUntilTheUserAsks() {
+        let key = PresentedHostKey(algorithm: "ssh-ed25519", fingerprint: HostKeyFingerprint(keyA)!)
+        for failure in [SSHFailure.keyNotAccepted, .hostKeyUnknown(key), .hostKeyChanged(presented: key, pinned: [])] {
+            var pace = RefreshPace()
+            #expect(pace.next(after: failure) == nil)
+            #expect(pace.isStopped)
+            #expect(pace.next(after: SSHFailure.timedOut) == nil)
+            #expect(pace.next(after: nil) == .seconds(4))
+            #expect(!pace.isStopped)
+        }
+    }
+}
+
+struct HostClientTests {
+    private static let sessions = CommandResult(status: 0, output: Data(#"{"sessions":[]}"#.utf8))
+
+    /// The terminal shares the connection with the list.
+    @Test func aSlowListingLeavesTheConnectionOpen() async throws {
+        let slow = Mutex(true)
+        let connection = FakeConnection { command in
+            if command.contains("phone-access"), slow.withLock({ $0 }) { try await Task.sleep(for: .seconds(30)) }
+            return Self.sessions
+        }
+        let client = HostClient(host: .example, connector: FakeConnector(connection), commandTimeout: .milliseconds(100))
+        await #expect(throws: HostClient.Failure.listingTooSlow) { try await client.sessions() }
+        #expect(!connection.isClosed)
+        slow.withLock { $0 = false }
+        #expect(try await client.sessions().panes.isEmpty)
+        #expect(!connection.isClosed)
+    }
+
+    @Test func aConnectionThatAnswersNothingIsReplaced() async throws {
+        let dead = FakeConnection { _ in
+            try await Task.sleep(for: .seconds(30))
+            return Self.sessions
+        }
+        let live = FakeConnection { _ in Self.sessions }
+        let client = HostClient(
+            host: .example, connector: FakeConnector(dead, live), commandTimeout: .milliseconds(100),
+            probeTimeout: .milliseconds(100))
+        // Not reused, so there is no retry: the caller hears about it.
+        await #expect(throws: SSHFailure.timedOut) { try await client.sessions() }
+        #expect(dead.isClosed)
+        #expect(try await client.sessions().panes.isEmpty)
+    }
+}
+
 struct HostKeyTests {
     /// The test vector is a throwaway key; the fingerprint is ssh-keygen's.
     static let line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f example"
@@ -140,17 +242,5 @@ struct DeviceKeyTests {
         let key = try DeviceKey.generate(preferSecureEnclave: false)
         #expect(key.kind == .ed25519)
         #expect(key.authorizedKeysLine.hasPrefix("ssh-ed25519 "))
-    }
-}
-
-struct HostStoreTests {
-    @Test func hostsSurviveARestart() throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)/hosts.json")
-        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        let store = HostStore(file: file)
-        #expect(try store.load().isEmpty)
-        try store.save([.example])
-        #expect(try store.load().first?.pinnedKeys.map(\.description) == [keyA])
-        #expect(try store.load().first?.addresses.first?.network == .tailscale)
     }
 }

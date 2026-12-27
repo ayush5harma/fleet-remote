@@ -36,11 +36,14 @@ public struct NIOSSHConnector: SSHConnector {
             .channelOption(NIOTSChannelOptions.waitForActivity, value: false)
             .channelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture {
+                    var configuration = SSHClientConfiguration(
+                        userAuthDelegate: DeviceKeyAuthentication(user: user, key: key, ready: ready),
+                        serverAuthDelegate: PinnedHostKey(pinned: pinned, ready: ready))
+                    // A channel's window is 64 packets, and the window is what
+                    // can still arrive once this side stops reading: 2 MB.
+                    configuration.maximumPacketSize = 32_768
                     let ssh = NIOSSHHandler(
-                        role: .client(
-                            SSHClientConfiguration(
-                                userAuthDelegate: DeviceKeyAuthentication(user: user, key: key, ready: ready),
-                                serverAuthDelegate: PinnedHostKey(pinned: pinned, ready: ready))),
+                        role: .client(configuration),
                         allocator: channel.allocator, inboundChildChannelInitializer: nil)
                     try channel.pipeline.syncOperations.addHandlers([ssh, ConnectionObserver(ready: ready)])
                 }.map { socket.set(channel) }
@@ -97,19 +100,22 @@ final class OneShot<Value: Sendable>: Sendable {
 
     private let state = Mutex(State.empty)
 
-    func resolve(_ result: Result<Value, any Error>) {
-        let waiter = state.withLock { state -> CheckedContinuation<Value, any Error>? in
+    /// - Returns: whether this result was the first.
+    @discardableResult
+    func resolve(_ result: Result<Value, any Error>) -> Bool {
+        let (first, waiter) = state.withLock { state -> (Bool, CheckedContinuation<Value, any Error>?) in
             switch state {
-            case .resolved: return nil
+            case .resolved: return (false, nil)
             case .empty:
                 state = .resolved(result)
-                return nil
+                return (true, nil)
             case .waiting(let continuation):
                 state = .resolved(result)
-                return continuation
+                return (true, continuation)
             }
         }
         waiter?.resume(with: result)
+        return first
     }
 
     /// For one caller.
@@ -278,6 +284,12 @@ private final class NIOSSHConnection: SSHConnection {
         guard channel.isActive else { throw SSHFailure.closed }
         let events = SessionEvents()
         let opened = channel.eventLoop.makePromise(of: (any Channel).self)
+        // A host that went silent never answers, and the limits on a command
+        // work by cancelling it, so this wait has to end when it is cancelled.
+        let ready = OneShot<any Channel>()
+        opened.futureResult.whenComplete { result in
+            if !ready.resolve(result), case .success(let late) = result { late.close(promise: nil) }
+        }
         channel.eventLoop.execute { [channel] in
             do {
                 let ssh = try channel.pipeline.syncOperations.handler(type: NIOSSHHandler.self)
@@ -295,7 +307,11 @@ private final class NIOSSHConnection: SSHConnection {
             }
         }
         let child: any Channel
-        do { child = try await opened.futureResult.get() } catch { throw SSHFailure(running: error) }
+        do {
+            child = try await withTaskCancellationHandler { try await ready.value() } onCancel: {
+                ready.resolve(.failure(CancellationError()))
+            }
+        } catch { throw error is CancellationError ? error : SSHFailure(running: error) }
 
         let session = NIOSSHSession(channel: child, events: events)
         do {
@@ -311,6 +327,7 @@ private final class NIOSSHConnection: SSHConnection {
                     SSHChannelRequestEvent.ExecRequest(command: command, wantReply: true), on: child)
                 return session
             } onCancel: {
+                events.finish(CancellationError())
                 session.closeSoon()
             }
         } catch {
@@ -327,15 +344,19 @@ private final class SessionEvents: Sendable {
         var exitStatus: Int?
         var errorText = Data()
         var finished = false
+        /// Bytes that arrived and nobody has read yet.
+        var unread = 0
+        var paused = false
     }
+    private static let mostUnread = 1024 * 1024
 
     private let state = Mutex(State())
     let output: AsyncThrowingStream<[UInt8], any Error>
     private let sink: AsyncThrowingStream<[UInt8], any Error>.Continuation
 
     init() {
-        // Unbounded: tmux redraws a slow client from its current screen rather
-        // than sending everything it missed, so what can queue here is small.
+        // The queue has no limit of its own: `received` stops the channel, so
+        // that the program on the host waits and nothing is lost.
         (output, sink) = AsyncThrowingStream.makeStream()
     }
 
@@ -360,7 +381,26 @@ private final class SessionEvents: Sendable {
         reply?.resolve(accepted ? .success(()) : .failure(SSHFailure.requestRefused))
     }
 
-    func received(_ bytes: [UInt8]) { sink.yield(bytes) }
+    /// - Returns: whether to stop reading from the channel.
+    func received(_ bytes: [UInt8]) -> Bool {
+        sink.yield(bytes)
+        return state.withLock { state in
+            state.unread += bytes.count
+            guard !state.paused, state.unread > Self.mostUnread else { return false }
+            state.paused = true
+            return true
+        }
+    }
+
+    /// - Returns: whether to start reading from the channel again.
+    func consumed(_ count: Int) -> Bool {
+        state.withLock { state in
+            state.unread -= count
+            guard state.paused, state.unread < Self.mostUnread / 2 else { return false }
+            state.paused = false
+            return true
+        }
+    }
 
     func receivedError(_ bytes: [UInt8]) {
         state.withLock { if $0.errorText.count < 16_384 { $0.errorText.append(contentsOf: bytes) } }
@@ -393,7 +433,11 @@ private final class SessionHandler: ChannelInboundHandler, Sendable {
         let data = unwrapInboundIn(data)
         guard case .byteBuffer(let buffer) = data.data else { return }
         let bytes = Array(buffer.readableBytesView)
-        data.type == .stdErr ? events.receivedError(bytes) : events.received(bytes)
+        if data.type == .stdErr {
+            events.receivedError(bytes)
+        } else if events.received(bytes) {
+            _ = context.channel.setOption(ChannelOptions.autoRead, value: false)
+        }
     }
 
     func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
@@ -427,7 +471,15 @@ private final class NIOSSHSession: SSHTerminal {
         self.events = events
     }
 
-    var output: AsyncThrowingStream<[UInt8], any Error> { events.output }
+    var output: TerminalOutput {
+        TerminalOutput(stream: events.output) { [channel, events] count in
+            guard events.consumed(count) else { return }
+            channel.eventLoop.execute {
+                _ = channel.setOption(ChannelOptions.autoRead, value: true)
+                channel.read()
+            }
+        }
+    }
     var exitStatus: Int? { events.exitStatus }
     var errorText: String { events.errorText }
 

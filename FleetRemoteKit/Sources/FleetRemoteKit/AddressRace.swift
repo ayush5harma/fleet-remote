@@ -1,8 +1,10 @@
 import Foundation
 
-/// Tries every address of a host at once and keeps the first that works. The
-/// phone cannot know which network is up, and trying them in turn would cost a
-/// full timeout for each one that is not.
+/// Tries every network of a host at once and keeps the first that works. The
+/// phone cannot know which one is up, and trying them in turn would cost a full
+/// timeout for each one that is not. The addresses of one network lead to the
+/// same place, so those are tried in turn: each attempt is a login to sshd, and
+/// OpenSSH locks out an address that makes too many that come to nothing.
 public enum AddressRace {
     public struct Winner<Connection: Sendable>: Sendable {
         public let address: HostAddress
@@ -10,7 +12,8 @@ public enum AddressRace {
     }
 
     /// - Parameters:
-    ///   - grace: how long the other addresses still have once one has refused
+    ///   - timeout: for each address.
+    ///   - grace: how long the other networks still have once one has refused
     ///     the key. A host can accept logins from some networks only, so one
     ///     refusal does not speak for all; a key that is not enrolled should
     ///     not cost the whole timeout either.
@@ -20,23 +23,14 @@ public enum AddressRace {
         connect: @escaping @Sendable (HostAddress) async throws -> Connection,
         discard: @escaping @Sendable (Connection) async -> Void
     ) async throws -> Winner<Connection> {
-        try await withThrowingTaskGroup(of: Result<Winner<Connection>, any Error>?.self) { group in
-            for address in addresses {
-                group.addTask {
-                    do {
-                        let connection = try await withTimeout(timeout) { try await connect(address) } late: {
-                            await discard($0)
-                        }
-                        return .success(Winner(address: address, connection: connection))
-                    } catch {
-                        return .failure(error)
-                    }
-                }
+        let networks = Dictionary(grouping: addresses, by: \.network)
+        return try await withThrowingTaskGroup(of: Result<Winner<Connection>, any Error>?.self) { group in
+            for addresses in networks.values {
+                group.addTask { await tryInTurn(addresses, timeout: timeout, connect: connect, discard: discard) }
             }
             var winner: Winner<Connection>?
             var worst: any Error = SSHFailure.unreachable("no address")
-            var weight = 0
-            var pending = addresses.count
+            var pending = networks.count
             for try await result in group {
                 guard let result else {
                     group.cancelAll()
@@ -52,8 +46,7 @@ public enum AddressRace {
                         await discard(candidate.connection)
                     }
                 case .failure(let error):
-                    let candidate = (error as? SSHFailure)?.weight ?? 0
-                    if candidate > weight { (worst, weight) = (error, candidate) }
+                    worst = moreTelling(worst, error)
                     guard winner == nil else { break }
                     switch error as? SSHFailure {
                     case .hostKeyUnknown:
@@ -81,6 +74,33 @@ public enum AddressRace {
             try Task.checkCancellation()
             throw worst
         }
+    }
+
+    private static func tryInTurn<Connection: Sendable>(
+        _ addresses: [HostAddress], timeout: Duration,
+        connect: @escaping @Sendable (HostAddress) async throws -> Connection,
+        discard: @escaping @Sendable (Connection) async -> Void
+    ) async -> Result<Winner<Connection>, any Error> {
+        var worst: any Error = SSHFailure.unreachable("no address")
+        for address in addresses {
+            do {
+                let connection = try await withTimeout(timeout) { try await connect(address) } late: { await discard($0) }
+                return .success(Winner(address: address, connection: connection))
+            } catch {
+                switch error as? SSHFailure {
+                // The host itself answered; its other names would say the same.
+                case .keyNotAccepted, .hostKeyUnknown: return .failure(error)
+                default: worst = moreTelling(worst, error)
+                }
+                if Task.isCancelled { break }
+            }
+        }
+        return .failure(worst)
+    }
+
+    private static func moreTelling(_ a: any Error, _ b: any Error) -> any Error {
+        func weight(_ error: any Error) -> Int { (error as? SSHFailure)?.weight ?? 0 }
+        return weight(b) > weight(a) ? b : a
     }
 }
 

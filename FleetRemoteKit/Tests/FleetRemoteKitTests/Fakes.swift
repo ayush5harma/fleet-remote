@@ -12,7 +12,7 @@ extension RemoteHost {
 }
 
 final class FakeConnection: SSHConnection {
-    typealias Answer = @Sendable (String) throws -> CommandResult
+    typealias Answer = @Sendable (String) async throws -> CommandResult
     private let state: Mutex<(answer: Answer, commands: [String], closed: Bool)>
 
     init(answer: @escaping Answer) { state = Mutex((answer, [], false)) }
@@ -29,7 +29,7 @@ final class FakeConnection: SSHConnection {
             state.commands.append(command)
             return state.answer
         }
-        return try answer(command)
+        return try await answer(command)
     }
     func openTerminal(running command: String, size: TerminalSize) async throws -> any SSHTerminal {
         throw SSHFailure.requestRefused

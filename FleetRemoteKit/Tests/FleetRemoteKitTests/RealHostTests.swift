@@ -62,6 +62,25 @@
             return try Self.finish(process).1
         }
 
+        /// Stops or continues every sshd process that serves a connection, which
+        /// is what a host looks like when the network to it is gone.
+        func signalConnections(_ signal: Int32) throws {
+            let server = try String(contentsOf: directory.appending(path: "sshd.pid"), encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            // Two levels: a privileged half and the session under it.
+            for child in try Self.children(of: server) {
+                for session in try Self.children(of: child) { kill(pid_t(session)!, signal) }
+                kill(pid_t(child)!, signal)
+            }
+        }
+
+        private static func children(of process: String) throws -> [String] {
+            let pgrep = Process()
+            pgrep.executableURL = URL(filePath: "/usr/bin/pgrep")
+            pgrep.arguments = ["-P", process]
+            return try finish(pgrep).1.split(separator: "\n").map(String.init)
+        }
+
         private static func run(_ arguments: [String], _ socket: String) throws -> (Int32, String) {
             let process = Process()
             process.executableURL = URL(filePath: "/bin/bash")
@@ -154,6 +173,58 @@
             }
             #expect(dropped.exitStatus == nil)
             #expect(try await client.sessions().panes.count == 1, "the next use connects again")
+        }
+
+        @Test func aConnectionThatWentSilentIsNoticedInTime() async throws {
+            guard let scratch = try ScratchHost(phoneAccess: false) else { return }
+            let client = HostClient(
+                host: scratch.host, connector: NIOSSHConnector(key: scratch.key), probeTimeout: .seconds(1))
+            _ = try await client.sessions()
+            #expect(await client.checkAlive())
+            try scratch.signalConnections(SIGSTOP)
+            defer { try? scratch.signalConnections(SIGCONT) }
+            let start = ContinuousClock.now
+            #expect(await !client.checkAlive())
+            #expect(ContinuousClock.now - start < .seconds(3))
+        }
+
+        /// A program that prints faster than the phone draws must wait, not
+        /// fill the phone's memory.
+        @Test func outputNobodyReadsStopsTheProgram() async throws {
+            guard let scratch = try ScratchHost(phoneAccess: false) else { return }
+            let connection = try await NIOSSHConnector(key: scratch.key).connect(
+                host: "127.0.0.1", port: scratch.host.port, user: scratch.host.user, pinned: scratch.host.pinnedKeys)
+            let counter = scratch.directory.appending(path: "counter")
+            let block = 100_000
+            let terminal = try await connection.openTerminal(
+                running: "/bin/sh -c 'n=0; while head -c \(block) /dev/zero | tr \"\\0\" x; do n=$((n+1)); echo $n >\"\(counter.path)\"; done'",
+                size: TerminalSize(columns: 80, rows: 24))
+            func written() -> Int {
+                Int((try? String(contentsOf: counter, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "") ?? 0
+            }
+            // Until it stands still.
+            var stalled = 0
+            var last = -1
+            for _ in 0..<60 where stalled < 5 {
+                try await Task.sleep(for: .milliseconds(200))
+                let now = written()
+                stalled = now == last && now > 0 ? stalled + 1 : 0
+                last = now
+            }
+            print("stood still after \(last * block) bytes")
+            #expect(stalled == 5, "it never stopped, at \(last * block) bytes")
+            #expect(last * block < 6_000_000)
+
+            // Reading lets it go on.
+            try await withTimeout(.seconds(20)) {
+                var read = 0
+                for try await bytes in terminal.output {
+                    read += bytes.count
+                    if read > 12_000_000 { break }
+                }
+            }
+            #expect(written() > last)
+            await connection.close()
         }
 
         @Test func refusesAChangedOrUnknownHostKey() async throws {
