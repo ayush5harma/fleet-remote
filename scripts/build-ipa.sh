@@ -18,6 +18,15 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/Payload"
 cp -R "$products/FleetRemote.app" "$stage/Payload/"
+app=$stage/Payload/FleetRemote.app
+# Xcode strips a build only when it signs or archives one. Without this the
+# symbol table carries the path of every object file, and with it the name of
+# whoever built the app.
+xcrun strip -S -T -x "$app/FleetRemote"
+if grep -rqaF "$HOME" "$app"; then
+  echo "the app still names the home folder it was built in; no IPA was written" >&2
+  exit 1
+fi
 ipa=$PWD/build/Fleet-Remote-$version.ipa
 rm -f "$ipa"
 (cd "$stage" && zip -qry "$ipa" Payload)
