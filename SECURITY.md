@@ -14,13 +14,25 @@ guaranteed response time.
   synced or backed up. The app shows only the public half.
 - **Who the host is.** A host's key is pinned from the pairing code, or from the
   key you confirm on the first connection. The app refuses any other key before
-  it says who it is. A pairing link can never change a pin.
+  it says who it is. A pairing link can never change a pin. If the saved list
+  cannot be read, nothing is written over it, and the app says so.
 - **What a pairing link can do.** Anyone can make one, and any app or web page
-  can open it. It is validated, shown, and kept only if you agree. Accept one
-  only if it is on your own Mac's screen.
+  can open it. It is validated, shown, and kept only if you agree. The app asks
+  a second time when the link uses the name of a Mac you already have, or an
+  address outside the private network it names. A link for a Mac you have can
+  change its port and addresses, never its name or keys. Accept one only if it is
+  on your own Mac's screen.
 - **What a host can do.** It is trusted with what you type into it. Programs
-  there can put text on this device's clipboard (tmux does, when you copy) but
-  cannot read it, and only `http` and `https` links open.
+  there cannot read this device's clipboard. They can write to it only if you
+  allow that in Terminal Options (off by default, at most 100 kB each time, and
+  the app says when it happens). Only `http` and `https` links open, after the
+  app has shown where they lead.
+- **Pasting.** Text with a line break is sent only after a question that shows
+  the number of lines and the first one, because the lines can run as they
+  arrive.
+- **The app switcher.** iOS keeps a picture of the app when it leaves the screen.
+  The terminal is covered first, unless you turn that off in Terminal Options.
+  Lists of Macs and sessions, with their names and titles, are not covered.
 - **Where data goes.** Only to the hosts you add.
 
 ## What it does not protect against

@@ -19,7 +19,7 @@ This is early software. It has been run in the simulator, not yet on a real devi
 - Lists the tmux panes on each host, the ones that need you first, then working, then done.
 - Attaches to one: a real terminal on the same tmux session, with esc, tab, ctrl, arrows, return and paste above the keyboard.
 - Reconnects when the network comes back. tmux never stopped, so you are where you were.
-- Tries all of a host's addresses at once and shows which network it used.
+- Tries all of a host's networks at once and shows which one it used.
 - On iPad, keeps the sessions in a sidebar and works with a hardware keyboard.
 
 Nothing is sent anywhere except to your own hosts. There is no account and no analytics.

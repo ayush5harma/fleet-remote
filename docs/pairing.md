@@ -42,9 +42,13 @@ Rules:
   RSA fingerprint does no harm, but the app cannot use an RSA host key.
 - The link holds no secret. It does decide which machine the app trusts, so the
   app shows it and asks before it keeps anything.
-- Pairing a host again (same user, one key in common) refreshes its name, port
-  and addresses. It never adds or changes a trusted key. A link for a known
-  address with different keys is refused.
+- Pairing a host again (same user, one key in common) refreshes its port and
+  addresses. It never changes its name, and never adds or changes a trusted key.
+  A link for a known address with different keys is refused.
+- The app asks a second time when an address is not in the network it is listed
+  under: `100.64.0.0/10`, `fd7a:115c:a1e0::/48` and `*.ts.net` for `tailscale`;
+  `100.64.0.0/10`, `*.netbird.cloud` and `*.netbird.selfhosted` for `netbird`;
+  any private address, `*.local`, `*.home.arpa` and `*.internal` for others.
 
 ## Listing sessions
 
@@ -61,9 +65,7 @@ The app runs `phone-access sessions --json` and reads:
 - `networks` is not used yet: the app knows which address it connected to.
 - Titles must be the real text. tmux doubles every backslash in names and
   titles (seen in 3.8), and without a UTF-8 locale it replaces other characters
-  with `_`. An SSH command usually has no locale, so call `tmux -u`. The real
-  command does that, but still prints the doubled backslashes, so the app shows
-  them. The test above fails on that one title.
+  with `_`. An SSH command usually has no locale, so call `tmux -u`.
 - tmux titles a pane nobody named after the machine. The app treats a title equal
   to `host`, with or without `.local`, as no title.
 
@@ -90,7 +92,9 @@ fleet can limit logins to the private networks the owner chose. That limit is
 off until the owner sets it. With it on, an address outside those networks can
 answer and still refuse this device's key. So the app gives the other addresses
 two more seconds after such a refusal, and reports it only if none of them
-works.
+works. It then stops, and tries again only when the user asks: OpenSSH locks out
+an address after too many refused logins. For the same reason the addresses of
+one network are tried in turn, and only different networks at the same time.
 
 ## How commands are run
 
