@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.0 (2026-12-28)
+
+- A pane opens full screen, even when its window is split. A bar above the
+  terminal zooms out to all panes and in again, moves to the next and previous
+  pane, and lists the panes with their states, the waiting ones first. The host's
+  layout comes back when you leave, also when the app is killed or loses its
+  network.
+- A message field with autocorrection, dictation and several lines. It is the
+  first choice for agents; raw keys are for everything else.
+- One-tap answers (1, 2, 3, y, n, esc) while a pane needs you.
+- Shift-tab and ctrl-C keys.
+- The app lets go of the terminal about 15 seconds after you leave it, so that
+  the window on the host gets its size back.
+- The unsigned IPA no longer names the computer account that built it.
+
 ## 0.1.0 (2026-12-28)
 
 The first version.

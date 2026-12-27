@@ -79,6 +79,36 @@ matches a target exactly: a session, window or pane id, or a session's whole
 name. Exit status 0 means detached or
 finished; anything else is shown as "tmux could not open this pane".
 
+## Panes
+
+These are plain `tmux` commands, because `phone-access` has none for them. They
+run beside the terminal on the same SSH connection, never as keys typed into it,
+and the pane id is the only part that varies: `%` and digits, checked before a
+command is built.
+
+| Control | What is true afterwards |
+| --- | --- |
+| This Pane | The pane is zoomed, unless its window has only one. |
+| All Panes | The window is not zoomed. |
+| Next, previous, switch | Another pane is in front, zoomed if the last one was (`select-pane -Z`). |
+| Sending a message | The pane is out of tmux's copy mode, which scrolling starts and which would read a message as commands. |
+
+A pane opens zoomed unless the user turned that off. The zoom is made just before
+attaching: `phone-access attach` then selects a pane that is already in front,
+which leaves the zoom alone (measured on tmux 3.8).
+
+A zoom belongs to the window, so everyone attached sees it. The command that
+attaches therefore also puts it back when it ends, on the host, however it ends:
+an app that was killed or lost its network can no longer send anything. Two
+options on the window keep that right, and are removed with it:
+
+- `@fleet_remote_zoomed` says that the app made the zoom. One made at the host is
+  left alone.
+- `@fleet_remote_attached` names the latest attachment by its process number, so
+  that an old one that ends late does not undo the zoom of its successor.
+
+tmux 3.1 or later is needed for this; with an older one a pane opens unzoomed.
+
 ## Hosts without phone-access
 
 Exit status 127 means there is no such command. The app then uses tmux itself,

@@ -17,7 +17,9 @@ This is early software: one real iPhone, one real Mac, over Tailscale. See [what
 ## What it does
 
 - Lists the tmux panes on each host, the ones that need you first, then working, then done.
-- Attaches to one: a real terminal on the same tmux session, with esc, tab, ctrl, arrows, return and paste above the keyboard.
+- Opens one full screen, even when its window is split. One tap shows all panes and one tap goes back; others move to the next pane or to the one that is waiting.
+- Takes a message in a normal text field, with autocorrection, dictation and several lines, and types it into the pane. Or switch to raw keys, where every key goes straight to the terminal.
+- Has the keys a phone lacks: esc, tab, shift-tab, ctrl, ctrl-C, arrows and return. When a pane needs you, 1, 2, 3, y, n and esc are one tap away.
 - Reconnects when the network comes back. tmux never stopped, so you are where you were.
 - Tries all of a host's networks at once and shows which one it used.
 - On iPad, keeps the sessions in a sidebar and works with a hardware keyboard.
@@ -53,9 +55,10 @@ If you add a network after pairing, pair again: the link carries only the networ
 
 ## Good to know
 
-- tmux gives a window one size. While the phone is attached, the same window on your Mac may shrink to match; it grows back when you use it there.
+- tmux gives a window one size and one zoom, shared by everyone attached. While the phone is attached, the same window on your Mac shrinks and shows the same single pane. It goes back when you leave the terminal, or about 15 seconds after you leave the app. To keep the split view, turn off **Open Panes Full Screen** in Terminal Options.
 - Attaching selects the pane's window for everyone who is attached to that session.
-- iOS stops the app a short time after you leave it. The app attaches again when you come back.
+- The app attaches again when you come back to it.
+- The message field is the first choice for agents and raw keys for everything else. Tap the button at the left of the key row to change; the app remembers your choice for each host, for agents and for everything else separately.
 - To scroll back with a finger, turn on `set -g mouse on` in tmux.
 
 ## Install on your own device
@@ -81,12 +84,13 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 - the screen for a key the Mac does not accept yet, then adding the key on the Mac
 - logging in with the key in the Secure Enclave
 - attaching to a session
+- with 0.2.0, in a window of four shells: opening a pane full screen, all the pane controls, messages of one and two lines, the quick replies, the extra keys, and the Mac's layout coming back after going back, leaving the app and killing it
 
 **Only in the simulator:** the iPad layout, and attaching again after the network drops.
 
 **Only in automated tests:** a changed host key, and a host without `phone-access`.
 
-**Not at all:** a real iPad, NetBird from device to device, a hardware keyboard, and a Linux host.
+**Not at all:** a real iPad, NetBird from device to device, dictation, a hardware keyboard, and a Linux host. Messages were sent to shells, not yet to a running Claude Code.
 
 ## More
 
