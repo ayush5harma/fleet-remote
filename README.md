@@ -8,7 +8,7 @@ It is made for coding agents (Claude Code, Codex and others) that run in tmux wh
 
 <p align="center"><img src="docs/screenshots/ipad-terminal.png" width="720" alt="iPad: sessions in the sidebar, the terminal beside them"></p>
 
-This is early software. It installs and starts on a real iPhone, but only the simulator has shown it connecting so far. See [what is not proven](#not-proven-yet).
+This is early software. It has connected to one real Mac from one real iPhone, over Tailscale. See [what is not proven](#not-proven-yet).
 
 | Sessions | Terminal | Connection lost |
 | --- | --- | --- |
@@ -69,8 +69,8 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 
 ## Not proven yet
 
-- On a real iPhone, the app has been installed and started, and it made its key in the Secure Enclave. Nothing past that has been tried there: pairing, the camera, a session, a hardware keyboard, a change of network, or Tailscale or NetBird. It has not run on a real iPad.
-- The tests and the app's walkthrough use a stand-in for `phone-access`, `scripts/fake-phone-access`. Both were also run once against a development copy of the real command (package tests, and the walkthrough on iPad). Pairing in the app, by scanning or pasting, was not.
+- On a real iPhone, the app made its key in the Secure Enclave, was paired by scanning the code, and attached to a session over Tailscale. Still untried there: NetBird, a hardware keyboard, and a change of network during a session. It has not run on a real iPad.
+- The tests and the app's walkthrough use a stand-in for `phone-access`, `scripts/fake-phone-access`. Both were also run once against a development copy of the real command (package tests, and the walkthrough on iPad).
 
 ## More
 
