@@ -8,7 +8,7 @@ It is made for coding agents (Claude Code, Codex and others) that run in tmux wh
 
 <p align="center"><img src="docs/screenshots/ipad-terminal.png" width="720" alt="iPad: sessions in the sidebar, the terminal beside them"></p>
 
-This is early software. It has been run in the simulator, not yet on a real device. See [what is not proven](#not-proven-yet).
+This is early software. It installs and starts on a real iPhone, but only the simulator has shown it connecting so far. See [what is not proven](#not-proven-yet).
 
 | Sessions | Terminal | Connection lost |
 | --- | --- | --- |
@@ -52,13 +52,24 @@ To remove a device's access, delete its line from `~/.ssh/authorized_keys`. With
 - iOS stops the app a short time after you leave it. The app attaches again when you come back.
 - To scroll back with a finger, turn on `set -g mouse on` in tmux.
 
-## Install
+## Install on your own device
 
-There is no App Store version. [Build it](CONTRIBUTING.md) with Xcode, or run `scripts/build-ipa.sh` for an unsigned `.ipa` to sign with your own certificate.
+There is no App Store version. There are two ways, and both sign the app with your own Apple account.
+
+**Build it with your team.** You need Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+1. Add your Apple account in Xcode's settings, under Accounts. A free one works.
+2. Run `scripts/generate-project.sh`, then `open FleetRemote.xcodeproj`.
+3. In the FleetRemote target, under Signing & Capabilities, choose your team. If Xcode says the bundle identifier is taken, change it to one of your own.
+4. Connect the device, choose it as the destination and run.
+
+**Sideload the unsigned app.** `scripts/build-ipa.sh` writes an unsigned `.ipa` to `build/`. Open it in a sideloading tool such as AltStore or Sideloadly, which signs and installs it.
+
+The first time, iOS may ask you to turn on **Settings > Privacy & Security > Developer Mode**, and to trust your certificate under **Settings > General > VPN & Device Management**. An app signed with a free account stops opening after seven days; install it again to renew it.
 
 ## Not proven yet
 
-- Nothing has run on a real iPhone or iPad. That includes the camera, a hardware keyboard, a change of network, and Tailscale or NetBird on the phone.
+- On a real iPhone, the app has been installed and started, and it made its key in the Secure Enclave. Nothing past that has been tried there: pairing, the camera, a session, a hardware keyboard, a change of network, or Tailscale or NetBird. It has not run on a real iPad.
 - The tests and the app's walkthrough use a stand-in for `phone-access`, `scripts/fake-phone-access`. Both were also run once against a development copy of the real command (package tests, and the walkthrough on iPad). Pairing in the app, by scanning or pasting, was not.
 
 ## More
