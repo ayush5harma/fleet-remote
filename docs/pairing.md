@@ -2,8 +2,9 @@
 
 This is the contract with [fleet](https://github.com/ayush5harma/fleet)'s
 [`phone-access`](https://github.com/ayush5harma/fleet/blob/main/docs/phone-access.md)
-command, in its version of 2026-12-28. In the code the contract lives in two
-files: `PairingLink.swift` and `HostContract.swift`.
+command, in its version of 2026-12-28. In the code the contract lives in
+`PairingLink.swift`, `HostContract.swift` and, for approving `sudo`,
+`ApprovalRequest.swift` and `Approvals.swift`.
 
 To run the package's tests against the real command instead of the stand-in,
 give the path of its script. It is pointed at a throwaway tmux server:
@@ -127,6 +128,44 @@ front when it arrives. The app runs a command that reads the text from its input
 
 The quick replies are single `send-keys`, without Return. Neither is ever tried
 again after a lost connection, because the host may have acted on it.
+
+## Approving sudo
+
+The protocol, version 1, is in fleet's
+[`docs/phone-approval.md`](https://github.com/ayush5harma/fleet/blob/main/docs/phone-approval.md).
+This is how the app uses it. All of it runs on the SSH connection that is already
+there, and only while the app is on the screen.
+
+1. `phone-access approver list --json` says who can approve. Status 2 or 127 is a
+   `phone-access` without the feature, and the app then shows nothing about it.
+2. If this device's key is on the list, `phone-access approvals watch --json` runs
+   until the app leaves the screen, the user turns it off or the connection ends.
+   After 40 seconds without a line the app takes it for dead and starts it again.
+3. If the key is not on the list, the app does not keep the Mac's one place for a
+   listener, because it could only stand in the way. It runs the same command with
+   an input that ends at once, only to learn whether the Mac asks phones at all.
+4. The answer goes to `phone-access approvals respond` on its input. It is sent
+   once and never again by itself.
+
+Rules where the protocol leaves room:
+
+- **Which Mac.** A signature counts on the Mac that made the request. So the name
+  in it must be, byte for byte, the one in the pairing link, or for a Mac typed in
+  by hand the name the user gave it. Where two saved Macs go by one name, neither
+  can be approved for.
+- **Time.** `expires` is compared with the Mac's clock, as its heartbeats tell it.
+- **Form.** The app accepts exactly the fields of version 1 in their order, each
+  once. Any other field, value or version is refused, and can only be denied.
+- **More than eight** waiting requests of one Mac are not shown; its module allows
+  four.
+
+To have the Mac's own code judge the app's answers, compile its test harness and
+give its path:
+
+```
+cc test/phone-approval/harness.m -o harness -framework Security -framework CoreFoundation -lpam   # in fleet
+FLEET_APPROVE_HARNESS=/path/to/harness swift test --package-path FleetRemoteKit
+```
 
 ## Hosts without phone-access
 

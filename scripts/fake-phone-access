@@ -5,11 +5,21 @@ It answers `sessions --json` and `attach TARGET` as docs/pairing.md describes,
 for the scratch tmux socket only, so the app's use of the contract can be
 tested before (and without) the real command. A pane's state is read from the
 tmux user option @fleet_state, which the tests and screenshots set.
+
+Where the scratch directory has a folder `approve`, it also plays a Mac that
+asks phones before sudo, as fleet's docs/phone-approval.md describes: a file
+requests/ID.req is a waiting sudo, responses/ID.rsp its answer. Nothing here
+has anything to do with the real sudo.
 """
+import base64
+import fcntl
 import json
 import os
+import re
+import select
 import subprocess
 import sys
+import time
 
 SOCKET = os.environ["FLEET_REMOTE_TEST_SOCKET"]
 TMUX = ["tmux", "-u", "-L", SOCKET]
@@ -43,9 +53,69 @@ def sessions():
     print(json.dumps({"version": 1, "host": "example-mac", "networks": networks, "sessions": list(found.values())}))
 
 
+APPROVE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "approve")
+
+
+def die(text):
+    sys.exit("phone-access: " + text)
+
+
+def watch():
+    if os.path.exists(APPROVE + "/off"):
+        die("phone approval is not on for this Mac: sc.features.phoneApproval = true; then nix-switch")
+    lock = open(APPROVE + "/lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        die("another 'approvals watch' is already listening for this user")
+    # For the tests: the Mac takes a phone for present while this is there.
+    marker = APPROVE + "/listening"
+    open(marker, "w").close()
+    sent, beat = set(), 0
+    try:
+        while True:
+            if time.time() - beat >= 15:
+                beat = int(time.time())
+                print('{"heartbeat":%d}' % beat, flush=True)
+            for name in sorted(os.listdir(APPROVE + "/requests")):
+                if not re.fullmatch(r"[0-9a-f]{32}\.req", name) or name in sent:
+                    continue
+                sent.add(name)
+                with open(APPROVE + "/requests/" + name, "rb") as file:
+                    text = base64.b64encode(file.read()).decode()
+                print('{"id":"%s","request":"%s"}' % (name[:32], text), flush=True)
+            if select.select([sys.stdin], [], [], 0.2)[0] and not os.read(0, 4096):
+                return
+    finally:
+        os.remove(marker)
+
+
+def respond():
+    line = sys.stdin.readline(4097)
+    answer = json.loads(line)
+    request = APPROVE + "/requests/%s.req" % answer["id"]
+    if not os.path.exists(request):
+        die("no request with that id is waiting for you")
+    with open(APPROVE + "/responses/%s.rsp" % answer["id"], "w") as file:
+        file.write(line)
+    os.rename(request, request + ".answered")
+
+
+def approvers():
+    path = APPROVE + "/approvers.json"
+    print(open(path).read().strip() if os.path.exists(path) else "[]")
+
+
 if sys.argv[1:] == ["sessions", "--json"]:
     sessions()
+elif sys.argv[1:] == ["approvals", "watch", "--json"] and os.path.isdir(APPROVE):
+    watch()
+elif sys.argv[1:] == ["approvals", "respond"] and os.path.isdir(APPROVE):
+    respond()
+elif sys.argv[1:] == ["approver", "list", "--json"] and os.path.isdir(APPROVE):
+    approvers()
 elif len(sys.argv) == 3 and sys.argv[1] == "attach":
     os.execvp("tmux", TMUX + ["attach-session", "-t", sys.argv[2]])
 else:
-    sys.exit("usage: phone-access sessions --json | attach TARGET")
+    print("usage: phone-access sessions --json | attach TARGET", file=sys.stderr)
+    sys.exit(2)

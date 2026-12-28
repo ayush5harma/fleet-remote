@@ -26,13 +26,15 @@ is generated, so change `project.yml`, not the project.
 | `App/` | The SwiftUI app and its UI test. |
 | `scripts/` | Project generation, the unsigned IPA, the icon, and a throwaway SSH host for tests. |
 
-What the app expects of a host is in `HostContract.swift` and nowhere else.
+What the app expects of a host is in `HostContract.swift`, and for approving `sudo`
+in `ApprovalRequest.swift` and `Approvals.swift`.
 
 ## Test
 
 ```sh
 cd FleetRemoteKit && swift test
 scripts/ui-test.sh SIMULATOR_UDID build/screenshots
+scripts/approval-test.sh SIMULATOR_UDID build/screenshots
 ```
 
 `swift test` includes tests against a real sshd. It runs as you, on a loopback
@@ -42,6 +44,11 @@ sshd, `~/.ssh` or your tmux sessions. If sshd cannot start, those tests print
 
 The UI test adds that host in the app by hand, attaches, types, loses the
 connection and gets it back, then checks in tmux that the typing arrived.
+
+The approval test enrolls the app's second key with that host and answers
+requests that the test makes up. No real `sudo`, PAM or `/var/db` is involved. The
+simulator cannot make a key bound to a face, so there the app asks Face ID itself
+before it signs with an ordinary key; that code is not in a device build.
 
 ## Style
 

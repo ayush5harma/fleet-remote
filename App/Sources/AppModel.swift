@@ -37,8 +37,9 @@ final class AppModel {
         }
     }
 
-    enum Sheet: String, Identifiable {
+    enum Sheet: Hashable, Identifiable {
         case add, key
+        case approvals(RemoteHost.ID)
         var id: Self { self }
     }
     var sheet: Sheet?
@@ -50,6 +51,8 @@ final class AppModel {
         let link: PairingLink
     }
 
+    let approvals = ApprovalCenter()
+
     /// The saved list, and the only way to change it.
     private(set) var book: HostBook
     @ObservationIgnored private let keyStore = DeviceKeyStore()
@@ -57,6 +60,7 @@ final class AppModel {
     init() {
         key = Result { [keyStore] in try keyStore.loadOrCreate() }
         book = HostBook(file: .applicationSupportDirectory.appending(path: "hosts.json"))
+        approvals.expectedName = { [weak self] in self?.book.nameInApprovals(of: $0) }
         showBook()
         logKeyKind()
     }
@@ -81,6 +85,7 @@ final class AppModel {
     /// then enough.
     func reloadIfNeeded() {
         if case .failure = key { adopt(Result { try keyStore.loadOrCreate() }) }
+        approvals.reloadIfNeeded()
         if book.readFailure != nil {
             book.readAgainIfNeeded()
             showBook()
@@ -94,9 +99,13 @@ final class AppModel {
             Task { [client = host.client] in _ = await client?.checkAlive() }
         }
         terminal?.appReturned()
+        approvals.appCame()
     }
 
-    func appLeft() { terminal?.appLeft() }
+    func appLeft() {
+        terminal?.appLeft()
+        approvals.appLeft()
+    }
 
     func replaceKey() {
         adopt(Result { try keyStore.replace() })
@@ -134,6 +143,7 @@ final class AppModel {
         if openHost == id { openHost = nil }
         client?.stop()
         for agent in [true, false] { Setting.setInputMode(nil, on: id, agent: agent) }
+        Setting.setListens(nil, to: id)
     }
 
     func trust(_ presented: PresentedHostKey, for id: RemoteHost.ID, doubleChecked: Bool) {
@@ -163,5 +173,6 @@ final class AppModel {
             if existing.host != new { existing.use(new, key: key) }
             return existing
         }
+        approvals.follow(hosts)
     }
 }

@@ -1,0 +1,52 @@
+#!/bin/bash
+# Runs the approval UI test in one simulator against a scratch host whose
+# `phone-access` and `sudo` are stand-ins (scripts/fake-phone-access). Boots the
+# simulator only if needed and shuts it down again.
+#
+#   scripts/approval-test.sh SIMULATOR_UDID [SCREENSHOT_DIR] [light|dark] [TEXT_SIZE]
+#
+# TEXT_SIZE is a name such as UICTContentSizeCategoryAccessibilityL.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+device=${1:?a simulator UDID, see: xcrun simctl list devices available}
+shots=${2:-build/screenshots}
+mkdir -p "$shots"
+shots=$(cd "$shots" && pwd)
+
+export FLEET_REMOTE_TEST_SOCKET=fleetremote-approvals
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/fleetremote-approvals.XXXXXX")
+finish() {
+  scripts/scratch-host.sh stop "$scratch" || true
+  rm -rf "$scratch"
+  xcrun simctl shutdown "$device" 2>/dev/null || true
+}
+trap finish EXIT
+
+started=$(scripts/scratch-host.sh start "$scratch" "ssh-ed25519 none" --phone-access)
+value() { sed -n "s/^$1=//p" <<<"$started"; }
+tm() { env -u TMUX tmux -u -L "$FLEET_REMOTE_TEST_SOCKET" "$@"; }
+tm set-option -g allow-rename off
+tm select-pane -t scratch -T "Approve the release plan?"
+tm set-option -p -t scratch @fleet_state needs-you
+
+[ -d FleetRemote.xcodeproj ] || scripts/generate-project.sh
+xcrun simctl boot "$device" 2>/dev/null || true
+xcrun simctl bootstatus "$device" >/dev/null
+xcrun simctl uninstall "$device" io.github.ayush5harma.FleetRemote 2>/dev/null || true
+# Keys outlive the app that made them.
+xcrun simctl keychain "$device" reset
+xcrun simctl ui "$device" appearance "${3:-light}"
+xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+
+status=0
+TEST_RUNNER_APPROVALS=1 TEST_RUNNER_SCRATCH_DIR=$scratch TEST_RUNNER_SHOTS_DIR=$shots \
+  TEST_RUNNER_SCRATCH_PORT=$(value port) TEST_RUNNER_SCRATCH_USER=$(value user) \
+  TEST_RUNNER_SCRATCH_FINGERPRINT=$(value fingerprint) ${4:+TEST_RUNNER_TEXT_SIZE=$4} \
+  xcodebuild test -project FleetRemote.xcodeproj -scheme FleetRemote -destination "platform=iOS Simulator,id=$device" \
+  -only-testing:FleetRemoteUITests/ApprovalTests \
+  -derivedDataPath build/dd -skipPackagePluginValidation ARCHS=arm64 >build/approval-test.log 2>&1 || status=$?
+grep -E "error:|Test Case .*(passed|failed|skipped)|\*\* TEST" build/approval-test.log | sort -u || true
+# xcodebuild calls a run without tests a success, such as one with a project
+# that is older than the test.
+grep -q "Test Case .*passed" build/approval-test.log || { echo "no test ran"; status=1; }
+exit $status

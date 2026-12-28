@@ -521,7 +521,7 @@ final class TerminalController {
 
 /// The time iOS gives an app to finish after the user left it.
 @MainActor
-private final class BackgroundTime {
+final class BackgroundTime {
     private var id = UIBackgroundTaskIdentifier.invalid
 
     init(runsOut: @escaping @MainActor () -> Void) {

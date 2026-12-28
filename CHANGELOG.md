@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Approve a waiting `sudo` on a Mac with Face ID, one command at a time, where
+  fleet's phone approval is on. It shows the whole request and warns about what
+  can mislead. A page for each Mac turns it off, enrolls this device's key and
+  lists who else can approve. It covers `sudo` only.
+
 ## 0.3.0 (unreleased)
 
 A redesign of every screen. Pairing, keys, pinned host keys and the question

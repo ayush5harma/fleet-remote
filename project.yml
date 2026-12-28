@@ -43,6 +43,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
         NSCameraUsageDescription: The camera reads the pairing code your Mac shows. No picture is kept or sent.
+        NSFaceIDUsageDescription: Face ID approves one waiting sudo command on your Mac each time you agree to one.
         NSLocalNetworkUsageDescription: Fleet Remote connects over SSH to the hosts you add, which can be on your local network.
         UILaunchScreen: {}
         UIApplicationSceneManifest:

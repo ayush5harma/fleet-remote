@@ -21,6 +21,7 @@ This is early software: one real iPhone, one real Mac, over Tailscale. See [what
 - Takes a message in a normal text field, with autocorrection, dictation and several lines, and types it into the pane. Or switch to raw keys, where every key goes straight to the terminal.
 - Has the keys a phone lacks: esc, tab, shift-tab, ctrl, ctrl-C, arrows and return. When a pane needs you, 1, 2, 3, y, n and esc are one tap away, and the other keys wait behind one button.
 - Has a dark terminal with colours of its own that keeps text readable, or one that follows the system (Terminal Options). **Hide Controls** puts everything below it away while you read.
+- Shows you a waiting `sudo` on a Mac that is set up for it, and approves that one command with Face ID. See [Approve sudo](#approve-sudo).
 - Reconnects when the network comes back. tmux never stopped, so you are where you were.
 - Tries all of a host's networks at once and shows which one it used.
 - On iPad, keeps the sessions in a sidebar and works with a hardware keyboard.
@@ -53,6 +54,25 @@ To remove a device's access, delete its line from `~/.ssh/authorized_keys`. With
 Being signed in on both devices is not enough. Each must list the other under **Peers** in its NetBird app. The server's access rules decide that, so if one is missing, ask whoever runs the server. The app cannot change it.
 
 If you add a network after pairing, pair again: the link carries only the networks that gave the Mac an address when it was made.
+
+## Approve sudo
+
+A `sudo` in a session you cannot reach waits for a password that nobody types. On a Mac where the owner turned on fleet's [phone approval](https://github.com/ayush5harma/fleet/blob/main/docs/phone-approval.md), the app shows that `sudo` while it is open: the exact command, who it runs as, the folder, the program that started it and the variables that can change it. **Approve** asks for Face ID and signs that one request. **Deny**, or no answer, lets `sudo` go on to ask at the Mac as before. No password is stored on the phone or sent.
+
+**It covers `sudo` and nothing else.** Not the password windows of macOS, not `su`, not SSH passphrases or the keychain.
+
+1. Open the Mac in the app and tap the shield. It is there only if the Mac asks phones.
+2. Tap **Make a Key for Approving**. This is a second key, only for this.
+3. Follow the steps on the screen: at the Mac you run one command, type the last 12 characters of the key's fingerprint as the phone shows them, and then compare all of it in another window.
+
+Good to know:
+
+- The app listens only while it is on the screen. A Mac asks one device at a time.
+- Read before you approve. The app warns when the Mac cut the command, when variables are passed on that you cannot see, and when the text holds characters that hide or imitate others. **Approve** works only after you have scrolled to the end.
+- One approval is for one `sudo`. Only a Mac with fleet's `sudoRemembers` turned on also lets the next ones in that terminal through, for five minutes.
+- Adding or changing a face or finger on the device ends the key. The app says so; make a new one and enroll it again.
+- The same screen turns listening off for that Mac and lists every key that can approve there. Remove any you do not know.
+- Added the Mac by hand? If the app says it cannot tell whose request it is, pair once with the code that `phone-access pair` shows.
 
 ## Good to know
 
@@ -92,6 +112,8 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 **Only in the simulator:** attaching again after the network drops.
 
 **The 0.3.0 design** has been seen only in the simulator, on phones 375 and 402 points wide and an 11-inch iPad. The walkthrough includes making a narrow iPad window wide with a session open.
+
+**Approving sudo** has been seen only in the simulator, against a stand-in for the Mac, with Face ID simulated. The simulator cannot make a key that is bound to a face, so the real key, and what iOS says after a change of Face ID, are untested. The answers were checked by the code of the Mac's own module, but no real `sudo` has been approved.
 
 **Only in automated tests:** a changed host key, and a host without `phone-access`.
 

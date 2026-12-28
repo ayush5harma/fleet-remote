@@ -1,0 +1,458 @@
+import FleetRemoteKit
+import SwiftUI
+
+/// One waiting `sudo`: everything that is known about it, and the two answers.
+/// All of its text was chosen by whoever ran `sudo`, so it is only ever drawn as
+/// text, whole, with what would not show named.
+struct ApprovalSheet: View {
+    @Environment(ApprovalCenter.self) private var center
+    let item: ApprovalQueue.Item
+    @State private var now = ContinuousClock.now
+    /// Long enough for a finger already on its way to somewhere else.
+    @State private var hasSettled = false
+    @State private var hasSeenTheEnd = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollView {
+                    content.padding()
+                }
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentSize.height > 1 && geometry.containerSize.height > 1
+                        && geometry.visibleRect.maxY >= geometry.contentSize.height - 8
+                } action: { _, isAtEnd in
+                    if isAtEnd { hasSeenTheEnd = true }
+                }
+                answers
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle(Text(verbatim: "sudo on \(item.hostName)"))
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationSubtitle(others)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu("More", systemImage: "ellipsis") {
+                        Button("Stop Listening to This Mac", systemImage: "lock.slash") {
+                            center.stopListening(to: item.id.host)
+                        }
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    TimeLeft(seconds: item.secondsLeft(at: now), hasExpired: hasExpired)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
+        }
+        .interactiveDismissDisabled()
+        .presentationDetents([.large])
+        .presentationBackground(Color(.systemGroupedBackground))
+        // One request takes the place of another without a new sheet.
+        .onAppear { AccessibilityNotification.ScreenChanged().post() }
+        .sensoryFeedback(trigger: center.step) { _, step in
+            switch step {
+            case .sent(approved: true): .success
+            case .failed: .error
+            default: nil
+            }
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(1))
+            hasSettled = true
+            while !Task.isCancelled, !item.hasExpired() {
+                now = .now
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            now = .now
+        }
+    }
+
+    private var hasExpired: Bool { item.hasExpired(at: now) }
+
+    private var others: LocalizedStringKey {
+        switch center.queue.waitingBehindCurrent(at: now) {
+        case 0: ""
+        case 1: "1 more is waiting"
+        case let count: "\(count) more are waiting"
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch item.content {
+        case .success(let request): RequestDetails(request: request, hostName: item.hostName)
+        case .failure(let refusal):
+            VStack(alignment: .leading, spacing: 12) {
+                Image(systemName: "xmark.shield").font(.largeTitle).foregroundStyle(.red).accessibilityHidden(true)
+                Text("This request cannot be approved here").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(verbatim: refusal.localizedDescription).accessibilityIdentifier("approval-refusal")
+                Text("Deny it to let sudo go on to its next way of asking, such as Touch ID or the password at the Mac.")
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: The answers
+
+    private var isRequest: Bool { (try? item.content.get()) != nil }
+
+    private var isOver: Bool {
+        if case .failed(_, final: true) = center.step { return true }
+        return hasExpired && !isBusy
+    }
+
+    private var isBusy: Bool {
+        switch center.step {
+        case .asking, .sending, .sent: true
+        default: false
+        }
+    }
+
+    private var answers: some View {
+        VStack(spacing: 12) {
+            message
+                .font(.subheadline)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+            if isOver {
+                Button { center.close(item) } label: { Text("Close").frame(maxWidth: .infinity) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+            } else {
+                // Side by side where the words fit, for the thumb.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { buttons }
+                    VStack(spacing: 12) { buttons }
+                }
+                .disabled(isBusy)
+            }
+        }
+        .padding()
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        Button(role: .destructive) { center.deny(item) } label: {
+            Label("Deny", systemImage: "xmark").lineLimit(1).fixedSize().frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .accessibilityIdentifier("approval-deny")
+        if isRequest {
+            Button { center.approve(item) } label: {
+                Label("Approve", systemImage: Biometry.symbol).lineLimit(1).fixedSize().frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.prominent)
+            .disabled(!hasSettled || !hasSeenTheEnd)
+            .accessibilityHint("Asks for \(Biometry.name)")
+            .accessibilityIdentifier("approval-approve")
+        }
+    }
+
+    @ViewBuilder
+    private var message: some View {
+        switch center.step {
+        case .asking: Label("Waiting for \(Biometry.name)", systemImage: Biometry.symbol)
+        case .sending: Label("Sending", systemImage: "arrow.up")
+        case .sent(approved: true):
+            Label("Sent. The Mac checks the signature and runs it.", systemImage: "checkmark.shield")
+                .foregroundStyle(.tint)
+        case .sent(approved: false): Label("Denied", systemImage: "xmark")
+        case .failed(let text, _):
+            Label { Text(verbatim: text) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+                .foregroundStyle(.red)
+                .accessibilityIdentifier("approval-problem")
+        case .deciding:
+            if hasExpired {
+                Label("This request has expired. Nothing was approved.", systemImage: "clock.badge.xmark")
+                    .accessibilityIdentifier("approval-expired")
+            } else if isRequest, !hasSeenTheEnd {
+                Label("Scroll to the end to approve", systemImage: "arrow.down")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct TimeLeft: View {
+    let seconds: Int
+    let hasExpired: Bool
+
+    var body: some View {
+        Group {
+            if hasExpired {
+                Text("Expired")
+            } else {
+                Text(Duration.seconds(seconds), format: .time(pattern: .minuteSecond))
+                    .monospacedDigit()
+                    .accessibilityLabel("\(seconds) seconds left")
+            }
+        }
+        .font(.headline)
+        .foregroundStyle(hasExpired || seconds <= 10 ? Color.red : .primary)
+        .fixedSize()
+        .accessibilityIdentifier("approval-time")
+    }
+}
+
+// MARK: - What is asked
+
+private struct RequestDetails: View {
+    let request: ApprovalRequest
+    let hostName: String
+
+    var body: some View {
+        let warnings = request.warnings
+        VStack(alignment: .leading, spacing: 20) {
+            Text(verbatim: "Run this as \(VisibleText(request.runsAs).flat)?")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+            Warnings(warnings: warnings.filter { !$0.isAboutEnvironment })
+            command
+            facts
+            environment(warnings.first(where: \.isAboutEnvironment))
+            Text("Whoever ran sudo chose the command, the folder, the names and the variables. Approve only what you expect right now. One approval is for this one sudo on \(Text(verbatim: hostName)), unless that Mac is set to remember it for a few minutes.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var command: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(request.isTruncated ? "Command, not all of it" : "Command")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            RequestText(words: request.arguments)
+                .accessibilityIdentifier("approval-command")
+                .font(.body.monospaced())
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.terminalGround), in: .rect(cornerRadius: 16))
+                // The terminal's own colours, and always its dark ones.
+                .environment(\.colorScheme, .dark)
+        }
+    }
+
+    private var facts: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Fact(title: "Runs as", value: request.runsAs)
+            if let group = request.runsInGroup { Fact(title: "In the group", value: group) }
+            Fact(title: "Asked by", value: "\(request.user) (\(request.uid))")
+            Fact(title: "Folder", value: request.folder)
+            Fact(title: "Started by the program", value: request.parent)
+            Fact(
+                title: "Terminal",
+                value: request.terminal.isEmpty && request.pane.isEmpty
+                    ? "none" : [request.terminal, request.pane].filter { !$0.isEmpty }.joined(separator: ", pane "))
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+    }
+
+    @ViewBuilder
+    private func environment(_ warning: ApprovalWarning?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Environment").font(.headline).accessibilityAddTraits(.isHeader)
+            if let warning { Warnings(warnings: [warning], isLookedUp: request.isLookedUp) }
+            if !request.environment.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(request.environment, id: \.name) { Fact(title: $0.name, value: $0.value, isCode: true) }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+            } else {
+                Text("HOME is the account's own, and EDITOR, VISUAL, SUDO_EDITOR and PATH are not set.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct Fact: View {
+    let title: String
+    let value: String
+    var isCode = false
+
+    private var name: some View {
+        Text(verbatim: title)
+            .font(isCode ? .subheadline.monospaced() : .subheadline)
+            .foregroundStyle(.secondary)
+    }
+
+    var body: some View {
+        // On one line where all of the value fits on it.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                name
+                Spacer(minLength: 0)
+                RequestText(value).font(.callout.monospaced())
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                name
+                RequestText(value).font(.callout.monospaced())
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Text from the request. It breaks at any character, because iOS would put a
+/// hyphen in a long word, and it runs from left to right whatever its letters
+/// want, because Arabic or Hebrew ones would move the characters around them.
+private struct RequestText: View {
+    private let text: AttributedString
+    private let spoken: String
+
+    /// One value. Empty ones are named.
+    init(_ value: String) {
+        let visible = VisibleText(value)
+        text = value.isEmpty ? Self.mark("⟨empty⟩") : Self.draw(visible)
+        spoken = value.isEmpty ? "empty" : Self.speak(visible)
+    }
+
+    /// A command. Each word has a ground of its own, and a space inside one is
+    /// drawn, so that two words never look like one or one like two.
+    init(words: [String]) {
+        var whole = AttributedString()
+        var parts: [String] = []
+        for (index, word) in words.enumerated() {
+            if index > 0 { whole += AttributedString("  ") }
+            let visible = VisibleText(word, marking: .all)
+            var piece = word.isEmpty ? Self.mark("⟨empty⟩") : Self.draw(visible)
+            piece.backgroundColor = Color(.terminalText).opacity(0.14)
+            whole += piece
+            parts.append(word.isEmpty ? "empty" : Self.speak(VisibleText(word)))
+        }
+        text = whole
+        spoken = parts.joined(separator: ", ")
+    }
+
+    var body: some View {
+        Text(AttributedString("\u{202D}") + text + AttributedString("\u{202C}"))
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(Text(verbatim: spoken))
+    }
+
+    private static func draw(_ visible: VisibleText) -> AttributedString {
+        visible.runs.reduce(into: AttributedString()) { whole, run in
+            switch run {
+            case .plain(let text): whole += Self.plain(text, unusual: Set(visible.unusual))
+            case .mark(let name): whole += Self.mark(name)
+            }
+        }
+    }
+
+    /// Points out the letters that only look like plain ones.
+    private static func plain(_ text: String, unusual: Set<Unicode.Scalar>) -> AttributedString {
+        guard !unusual.isEmpty else { return AttributedString(breakable(text)) }
+        return text.reduce(into: AttributedString()) { whole, character in
+            var piece = AttributedString(breakable(String(character)))
+            if character.unicodeScalars.contains(where: unusual.contains) {
+                piece.foregroundColor = Color(.needsYou)
+                piece.underlineStyle = .single
+            }
+            whole += piece
+        }
+    }
+
+    private static func mark(_ name: String) -> AttributedString {
+        var piece = AttributedString(breakable(name))
+        piece.foregroundColor = Color(.needsYou)
+        return piece
+    }
+
+    private static func breakable(_ text: String) -> String { text.map { "\($0)\u{200B}" }.joined() }
+
+    private static func speak(_ visible: VisibleText) -> String { visible.flat }
+}
+
+// MARK: - Warnings
+
+extension ApprovalWarning {
+    fileprivate var isAboutEnvironment: Bool { if case .environment = self { true } else { false } }
+
+    private static func list(_ characters: [Unicode.Scalar]) -> String {
+        let named = characters.prefix(4).map(\.described).joined(separator: "; ")
+        return characters.count > 4 ? "\(named); and \(characters.count - 4) more" : named
+    }
+
+    fileprivate var title: String {
+        switch self {
+        case .truncated: "Not all of it is shown"
+        case .hiddenVariables: "Passes on variables you cannot see"
+        case .unknownOption: "Has an option of sudo this app does not know"
+        case .rootShell: "Opens a shell"
+        case .hiddenCharacters: "Has characters that hide"
+        case .unusualCharacters: "Has unusual characters"
+        case .environment: "These variables can change what it does"
+        }
+    }
+
+    fileprivate func detail(isLookedUp: Bool) -> String {
+        switch self {
+        case .truncated:
+            return "The command or its variables were too long, and the Mac cut them. The rest is not here. If you do not know what it is, deny it and look at the Mac."
+        case .hiddenVariables(let option):
+            return "\(VisibleText(option).flat) gives the command the caller's variables. The Mac does not send them, and they can change what runs."
+        case .unknownOption(let option):
+            return "\(VisibleText(option).flat) may change who it runs as or what it is given. Read the command itself."
+        case .rootShell:
+            return "Everything typed in that shell runs without asking you again."
+        case .hiddenCharacters(let characters):
+            return "They would not show, or would move the text around them, so they are named in ⟨ ⟩: \(Self.list(characters))."
+        case .unusualCharacters(let characters):
+            return "Some can look like plain letters and are not. They are underlined: \(Self.list(characters))."
+        case .environment(let names):
+            let editors = names.filter { $0 != "PATH" }
+            var text: [String] = []
+            if names.contains("PATH") {
+                text.append(
+                    isLookedUp
+                        ? "The command is a bare name, so PATH decides which file runs."
+                        : "PATH decides which programs the command finds.")
+            }
+            if !editors.isEmpty {
+                text.append("\(editors.formatted(.list(type: .and))) can name programs or settings that then run with these rights.")
+            }
+            return text.joined(separator: " ")
+        }
+    }
+}
+
+private struct Warnings: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let warnings: [ApprovalWarning]
+    var isLookedUp = false
+
+    var body: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        if !warnings.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(warnings, id: \.self) { warning in
+                    layout {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Color(.needsYou))
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: warning.title).font(.subheadline.bold())
+                            Text(verbatim: warning.detail(isLookedUp: isLookedUp)).font(.subheadline)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.needsYou).opacity(0.14), in: .rect(cornerRadius: 16))
+        }
+    }
+}

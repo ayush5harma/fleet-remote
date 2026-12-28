@@ -35,13 +35,30 @@ guaranteed response time.
   keys. On the host it passes through a tmux buffer that is deleted at once, and
   it is never part of a command line, where other users could see it. A message
   you have not sent is kept in memory only.
+- **Approving `sudo`.** Only on a Mac whose owner turned it on and enrolled this
+  device by hand. The key for it is separate from the one the app logs in with.
+  It exists only in the Secure Enclave, and iOS lets it sign only after Face ID
+  or Touch ID, asked anew for every request; the passcode is no way around it.
+  It stops working when the faces or fingers on the device change. The signature
+  covers the request byte for byte as it arrived, and the Mac accepts it for that
+  one `sudo` only, unless its owner set `sudo` to remember an approval.
+- **What a request can do.** Its command, folder, variables and program name are
+  chosen by whoever ran `sudo`, which may be a program that wants to be mistaken
+  for you. The app reads it strictly and refuses what it does not fully know. It
+  shows all of it as plain text, names characters that hide or reorder others,
+  warns about what is missing, and enables Approve only after a second and after
+  you have reached the end. A request that names another Mac than the one it came
+  from cannot be approved. What is shown is the command, not the file that will
+  run: read fleet's [phone approval](https://github.com/ayush5harma/fleet/blob/main/docs/phone-approval.md)
+  before you rely on it.
 - **The app switcher.** iOS keeps a picture of the app when it leaves the screen.
   The terminal is covered first, unless you turn that off in Terminal Options.
   Lists of Macs and sessions, with their names and titles, are not covered.
 - **Where data goes.** Only to the hosts you add.
 - **What is logged.** A release build logs only whether this device's key is in
   the Secure Enclave or the keychain. A development build (the Debug
-  configuration) also logs the public key, that a pairing question was shown,
+  configuration) also logs the public key, that a pairing question was shown, that
+  a `sudo` request came (not what it said),
   and connection results with their errors, for a computer on the cable. No
   build logs the private key, what you type or what a terminal shows.
 
@@ -50,6 +67,8 @@ guaranteed response time.
 - Someone who holds your unlocked device. The app has no lock of its own, so
   they can use your sessions. Remove the device's line from
   `~/.ssh/authorized_keys` if you lose it (with fleet, `phone-access remove-key`).
+- Approving a command you did not read, or one that does something else than its
+  name says.
 - A host key you confirm without comparing it.
 - Someone who records the traffic today and has a quantum computer later: the SSH
   library has no post-quantum key exchange yet. The private network encrypts the

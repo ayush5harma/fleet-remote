@@ -15,6 +15,8 @@ struct RootView: View {
             switch sheet {
             case .add: AddHostView()
             case .key: DeviceKeyView()
+            case .approvals(let id):
+                if let host = model.host(id) { ApprovalsView(host: host).environment(model.approvals) }
             }
         }
         // On top of whichever sheet is open: a code scanned with the Camera app
@@ -83,7 +85,10 @@ struct RootView: View {
                 .navigationDestination(for: Step.self) { step in
                     switch step {
                     case .host(let id):
-                        if let host = model.host(id) { SessionsView(host: host) }
+                        if let host = model.host(id) {
+                            SessionsView(host: host)
+                                .toolbar { ToolbarItem(placement: .topBarTrailing) { ApprovalsButton(host: host) } }
+                        }
                     case .pane:
                         if let terminal = model.terminal { TerminalScreen(controller: terminal) }
                     }
