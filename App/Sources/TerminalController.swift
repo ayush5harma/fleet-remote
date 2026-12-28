@@ -415,7 +415,17 @@ final class TerminalController {
     private var isTyping: Bool { view.isFirstResponder || composer?.isFirstResponder == true }
 
     func startTyping() {
-        _ = inputMode == .keys ? view.becomeFirstResponder() : composer?.becomeFirstResponder()
+        if inputMode == .keys {
+            _ = view.becomeFirstResponder()
+        } else if let composer {
+            composer.becomeFirstResponder()
+        } else {
+            Task {
+                // The field exists only after the next layout.
+                for _ in 0..<10 where composer == nil { try? await Task.sleep(for: .milliseconds(20)) }
+                composer?.becomeFirstResponder()
+            }
+        }
     }
 
     func toggleKeyboard() {

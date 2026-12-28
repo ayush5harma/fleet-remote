@@ -9,10 +9,8 @@ struct PaneBar: View {
     var body: some View {
         HStack(spacing: 0) {
             step("chevron.left", "Previous Pane", window.neighbour(-1))
-                .keyboardShortcut("[", modifiers: .command)
             switcher
             step("chevron.right", "Next Pane", window.neighbour(1))
-                .keyboardShortcut("]", modifiers: .command)
             zoom
         }
         .buttonStyle(.plain)
@@ -42,7 +40,6 @@ struct PaneBar: View {
                 .contentShape(.rect)
                 .hoverEffect(.highlight)
         }
-        .keyboardShortcut("f", modifiers: [.command, .shift])
         .accessibilityLabel(window.isZoomed ? "Zoom Out to All Panes" : "Zoom In to This Pane")
         .accessibilityIdentifier("pane-zoom")
     }

@@ -64,6 +64,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["composer-send"].tap()
         pause(1)
         XCTAssertEqual(composer.value as? String ?? "", "")
+        putsTheControlsAway(composer)
         for round in 1...4 {
             app.buttons["input-mode"].tap()
             XCTAssertTrue(composer.waitForNonExistence(timeout: 5))
@@ -103,6 +104,20 @@ final class WalkthroughTests: XCTestCase {
         try pasteAsksFirst()
         aLinkPosingAsASavedMacIsStopped()
         saveAppSwitcher()
+    }
+
+    /// Reading puts the controls away, by a key that works with the menu
+    /// closed. The Keyboard button brings them back ready to type.
+    private func putsTheControlsAway(_ composer: XCUIElement) {
+        app.typeKey("\\", modifierFlags: .command)
+        XCTAssertTrue(composer.waitForNonExistence(timeout: 5))
+        app.navigationBars.buttons["Keyboard"].firstMatch.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        pause(1)
+        app.typeText("x")
+        XCTAssertEqual(composer.value as? String, "x")
+        app.typeText(XCUIKeyboardKey.delete.rawValue)
     }
 
     /// scripts/ui-test.sh compares the terminal's size with tmux's. Returns the

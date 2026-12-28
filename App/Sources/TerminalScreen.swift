@@ -27,6 +27,7 @@ struct TerminalScreen: View {
                 if coversTerminal, scenePhase != .active { Cover().ignoresSafeArea() }
             }
             .safeAreaBar(edge: .bottom) { InputBar(controller: controller, isHidden: $controlsAreHidden) }
+            .background { shortcuts }
             // Under the keyboard as well, whose corners are round, but not under
             // a sidebar: that is translucent and would take its colour.
             .background { Color(.terminalGround).ignoresSafeArea(edges: width == .compact ? .all : .vertical) }
@@ -47,12 +48,9 @@ struct TerminalScreen: View {
                             controlsAreHidden ? "Show Controls" : "Hide Controls",
                             systemImage: controlsAreHidden ? "chevron.up" : "chevron.down"
                         ) {
-                            if !controlsAreHidden { controller.closeKeyboard() }
-                            controlsAreHidden.toggle()
+                            toggleControls()
                         }
-                        .keyboardShortcut("\\", modifiers: .command)
                         Button("Terminal Options", systemImage: "textformat.size") { showsOptions = true }
-                            .keyboardShortcut(",", modifiers: .command)
                     }
                     .accessibilityIdentifier("terminal-more")
                 }
@@ -82,6 +80,37 @@ struct TerminalScreen: View {
                 case .open(let link): Text(link.url.absoluteString.prefix(300))
                 }
             }
+    }
+
+    /// Apart from the controls they press: a shortcut on a button that is put
+    /// away, or inside a closed menu, may not be there to press.
+    private var shortcuts: some View {
+        ZStack {
+            Button("Hide or Show Controls") { toggleControls() }.keyboardShortcut("\\", modifiers: .command)
+            Button("Terminal Options") { showsOptions = true }.keyboardShortcut(",", modifiers: .command)
+            Group {
+                Button("Show Previous Pane") { controller.control(.select, pane: controller.window?.neighbour(-1)) }
+                    .keyboardShortcut("[", modifiers: .command)
+                Button("Show Next Pane") { controller.control(.select, pane: controller.window?.neighbour(1)) }
+                    .keyboardShortcut("]", modifiers: .command)
+                Button("Zoom In or Out") { controller.control(controller.window?.isZoomed == true ? .showAll : .showOnly) }
+                    .keyboardShortcut("f", modifiers: [.command, .shift])
+            }
+            .disabled(controller.phase != .live || (controller.window?.panes.count ?? 0) < 2)
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+
+    /// Reading needs no keyboard. A hardware one covers nothing, so it keeps the
+    /// terminal, and gets the message field back with the controls.
+    private func toggleControls() {
+        controlsAreHidden.toggle()
+        if GCKeyboard.coalesced == nil {
+            if controlsAreHidden { controller.closeKeyboard() }
+        } else if !controlsAreHidden {
+            controller.startTyping()
+        }
     }
 
     private var subtitle: String {
