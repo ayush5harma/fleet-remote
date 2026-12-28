@@ -20,10 +20,10 @@ struct HostsView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("host-\(host.host.name)")
                     .removable(host)
-                    .task(id: host.generation) { await host.keepRefreshing() }
                 }
             }
         }
+        .keepsRefreshing(model.hosts)
         .refreshable { await refreshAll(model.hosts) }
         .overlay { if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } }
         .navigationTitle("Macs")
@@ -43,7 +43,8 @@ struct SidebarView: View {
             WaitingSection(selectable: true)
             ForEach(model.hosts) { host in
                 let panes = host.listing?.panes ?? []
-                let others = panes.filter { $0.state != .needsYou }
+                // The section above leaves out a host that stopped answering.
+                let others = host.problem == nil ? panes.filter { $0.state != .needsYou } : panes
                 Section {
                     ForEach(others) { pane in
                         PaneRow(pane: pane, showsState: host.listing?.source == .phoneAccess)
@@ -70,13 +71,7 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
-        // On the list, because a section passes its modifiers to its rows: one
-        // loop would run for each of them.
-        .task(id: model.hosts.map { "\($0.id) \($0.generation)" }) {
-            await withTaskGroup(of: Void.self) { group in
-                for host in model.hosts { group.addTask { await host.keepRefreshing() } }
-            }
-        }
+        .keepsRefreshing(model.hosts)
         .refreshable { await refreshAll(model.hosts) }
         .overlay { if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } }
         .navigationTitle("Fleet Remote")
@@ -139,6 +134,18 @@ extension View {
         listRowBackground(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(open ? Color.accentColor.opacity(0.18) : .clear))
+    }
+}
+
+extension View {
+    /// One loop for each host, hung on the list: a row's own task ends when the
+    /// row scrolls away, and a section passes its modifiers to each row.
+    fileprivate func keepsRefreshing(_ hosts: [HostModel]) -> some View {
+        task(id: hosts.map { "\($0.id) \($0.generation)" }) {
+            await withTaskGroup(of: Void.self) { group in
+                for host in hosts { group.addTask { await host.keepRefreshing() } }
+            }
+        }
     }
 }
 
