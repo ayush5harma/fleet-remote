@@ -121,6 +121,8 @@ final class WalkthroughTests: XCTestCase {
     /// where XCUITest can move the hinge: the simulator of Xcode 27.3 refuses,
     /// so that step is asked for with TEST_RUNNER_FOLD=1.
     func testTurningKeepsTheSession() throws {
+        // On its side, an iPad mini's form cannot be filled from here.
+        XCUIDevice.shared.orientation = .portrait
         let row = try pair()
         row.tap()
         let composer = app.textViews["composer"]
@@ -194,7 +196,9 @@ final class WalkthroughTests: XCTestCase {
         save("turn-\(name)")
         if keyboardTakesRoom {
             let above = app.keyboards.firstMatch.frame.minY - window.minY
-            if low {
+            // So is a wide window the keyboard leaves low: an iPad mini on
+            // its side.
+            if low || (above < 500 && terminal.width >= 544) {
                 XCTAssertTrue(app.buttons["hide-keyboard"].isHittable, "the row puts the keyboard down, \(name)")
                 XCTAssertGreaterThanOrEqual(terminal.height, above / 2, "half of what the keyboard leaves, \(name)")
             }

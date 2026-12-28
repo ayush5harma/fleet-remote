@@ -12,6 +12,8 @@ struct InputBar: View {
     let keyboardIsUp: Bool
     /// The height of the screen's column, under its bars and the keyboard too.
     let height: Double
+    /// What the keyboard takes of it.
+    let covered: Double
     @State private var width = 0.0
     /// The owner's choice to have the keys out where they are folded away.
     @AppStorage("keysWithQuickReplies") private var keysWanted = false
@@ -25,7 +27,7 @@ struct InputBar: View {
 
     private var layout: ControlsLayout {
         ControlsLayout(
-            width: width, height: height, keyboardIsUp: keyboardIsUp, isNarrow: sizeClass == .compact,
+            width: width, height: height, covered: covered, keyboardIsUp: keyboardIsUp, isNarrow: sizeClass == .compact,
             composing: controller.inputMode == .composer, needsYou: needsYou, hasPanes: panes != nil,
             keysWanted: keysWanted)
     }
@@ -86,7 +88,7 @@ struct InputBar: View {
             if row.contains(.message) {
                 ComposerRow(
                     controller: controller, keys: layout.offersKeys ? $keysWanted : nil,
-                    isShort: ControlsLayout.isShort(height))
+                    isShort: ControlsLayout.isShort(height, covered: covered, width: width))
             }
             if row.contains(.keys) { KeyRow(controller: controller, repliesShow: shows(.replies, in: layout)) }
         }

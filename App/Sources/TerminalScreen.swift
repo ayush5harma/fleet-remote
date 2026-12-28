@@ -21,6 +21,7 @@ struct TerminalScreen: View {
     @State private var safeBottom = 0.0
     /// Where the column ends, under both.
     @State private var columnBottom = 0.0
+    @State private var columnWidth = 0.0
     @Bindable var controller: TerminalController
 
     private var scheme: ColorScheme { appearance.scheme ?? systemScheme }
@@ -71,6 +72,7 @@ struct TerminalScreen: View {
                 Color.clear.onGeometryChange(for: Double.self) {
                     $0.frame(in: .global).maxY
                 } action: { safeBottom = $0 }
+                .onGeometryChange(for: Double.self) { $0.size.width } action: { columnWidth = $0 }
                 // Asked of the frame inside the safe area, which a phone's
                 // round corners do not reach; a window's buttons do.
                 .onGeometryChange(for: Double.self) { $0.containerCornerInsets.topLeading.height } action: {
@@ -101,8 +103,11 @@ struct TerminalScreen: View {
     /// Not while the controls are away: their row is what would put the
     /// keyboard down.
     private var hidesTopBar: Bool {
-        keyboardIsUp && !controller.controlsAreHidden && ControlsLayout.isShort(height)
+        keyboardIsUp && !controller.controlsAreHidden
+            && ControlsLayout.isShort(height, covered: covered, width: columnWidth)
     }
+
+    private var covered: Double { keyboardIsUp ? columnBottom - safeBottom : 0 }
 
     /// With the fold half open and lying across the screen the terminal stays
     /// above it and the controls begin under it.
@@ -112,7 +117,8 @@ struct TerminalScreen: View {
         }
         let crease = under == nil ? 0 : (fold.map { $0.upperBound - $0.lowerBound } ?? 0)
         return InputBar(
-            controller: controller, isHidden: $controller.controlsAreHidden, keyboardIsUp: keyboardIsUp, height: height
+            controller: controller, isHidden: $controller.controlsAreHidden, keyboardIsUp: keyboardIsUp, height: height,
+            covered: covered
         )
         .padding(.top, crease)
         .frame(minHeight: under.map { CGFloat($0) }, alignment: .top)

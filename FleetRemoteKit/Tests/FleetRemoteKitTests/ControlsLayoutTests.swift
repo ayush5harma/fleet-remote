@@ -7,10 +7,11 @@ import Testing
 struct ControlsLayoutTests {
     private func layout(
         width: Double = 402, height: Double = 874, keyboardIsUp: Bool = false, composing: Bool = true,
-        needsYou: Bool = true, hasPanes: Bool = true, keysWanted: Bool = false, isNarrow: Bool = true
+        needsYou: Bool = true, hasPanes: Bool = true, keysWanted: Bool = false, isNarrow: Bool = true,
+        covered: Double = 0
     ) -> ControlsLayout {
         ControlsLayout(
-            width: width, height: height, keyboardIsUp: keyboardIsUp, isNarrow: isNarrow, composing: composing,
+            width: width, height: height, covered: covered, keyboardIsUp: keyboardIsUp, isNarrow: isNarrow, composing: composing,
             needsYou: needsYou, hasPanes: hasPanes, keysWanted: keysWanted)
     }
 
@@ -72,6 +73,21 @@ struct ControlsLayoutTests {
         #expect(layout(width: 420, height: 440, keysWanted: true).rows == [[.keys], [.message]])
         #expect(layout(width: 420, height: 440).rows == [[.replies], [.message]])
         #expect(layout(width: 750, height: 402, needsYou: false, hasPanes: false).rows == [[.message]])
+    }
+
+    @Test func aWindowItsKeyboardLeavesLowIsShortWhereItIsWide() {
+        // An iPad mini on its side, its column beside the sidebar.
+        let mini = layout(width: 787, height: 744, keyboardIsUp: true, isNarrow: false, covered: 370)
+        #expect(mini.rows == [[.replies, .message]])
+        #expect(mini.hidesTopBar)
+        // Upright it has the room, and so has it with no keyboard.
+        #expect(!layout(width: 432, height: 1133, keyboardIsUp: true, isNarrow: false, covered: 282).hidesTopBar)
+        #expect(layout(width: 787, height: 744).widest == 620)
+        // A small phone held upright is low under its keyboard and keeps the
+        // answers, for which one row is too narrow.
+        #expect(layout(width: 375, height: 667, keyboardIsUp: true, covered: 260).rows == [[.replies], [.message]])
+        // Too narrow for the answers beside the message, but for the height.
+        #expect(layout(width: 600, height: 669, keyboardIsUp: true, covered: 300).rows == [[.message]])
     }
 
     @Test func aFoldAcrossTheScreenPutsTheControlsUnderIt() {

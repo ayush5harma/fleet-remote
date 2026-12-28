@@ -13,9 +13,9 @@ public struct ControlsLayout: Equatable, Sendable {
     /// Where the controls stop growing, or nil where the sides are needed.
     public let widest: Double?
 
-    /// Under this a window is a phone on its side, or as low as one: with four
-    /// rows of controls the terminal had 5 lines on an iPhone, and none at the
-    /// largest text with the keyboard up.
+    /// Under this there is the room of a phone on its side: with four rows of
+    /// controls the terminal had 5 lines on an iPhone, and none at the largest
+    /// text with the keyboard up.
     static let shortHeight = 500.0
     /// Six answers at 44 points, the buttons of the message row and a message
     /// field still wide enough to read.
@@ -25,14 +25,21 @@ public struct ControlsLayout: Equatable, Sendable {
     /// Under the fold there is room for a message row and one above it.
     static let leastUnderFold = 140.0
 
+    /// A low window, or one the keyboard leaves low: an iPad mini on its side
+    /// is 744 points high, and typing left its terminal 62 of them. `covered`
+    /// is what the keyboard takes of the height. A column as narrow as a phone
+    /// held upright keeps its rows while typing, which hold the answers.
     /// A height of 0 is one not measured yet, not a low window.
-    public static func isShort(_ height: Double) -> Bool { height > 0 && height < shortHeight }
+    public static func isShort(_ height: Double, covered: Double = 0, width: Double = 0) -> Bool {
+        guard height > 0 else { return false }
+        return height < shortHeight || (covered > 0 && height - covered < shortHeight && width >= pairedWidth)
+    }
 
     public init(
-        width: Double, height: Double, keyboardIsUp: Bool, isNarrow: Bool, composing: Bool, needsYou: Bool,
+        width: Double, height: Double, covered: Double = 0, keyboardIsUp: Bool, isNarrow: Bool, composing: Bool, needsYou: Bool,
         hasPanes: Bool, keysWanted: Bool
     ) {
-        let isShort = Self.isShort(height)
+        let isShort = Self.isShort(height, covered: covered, width: width)
         hidesTopBar = isShort && keyboardIsUp
         widest = isShort ? nil : 620
         var rows: [[Item]] = []

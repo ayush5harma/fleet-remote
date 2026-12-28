@@ -9,6 +9,8 @@ pasting changed.
   rows of controls, and one over the keyboard, with the title bar put away
   until the keyboard is down. The answers to a waiting program stay in that row,
   and the controls use the width. At the largest text the terminal keeps rows.
+- The same holds where the keyboard leaves a wide window that low, as on an
+  iPad mini on its side, where the terminal had 62 points while typing.
 - With iPhone Duo half open and the fold across the screen, the terminal stays
   above the fold and the controls begin under it. This has not run on a
   folding device yet.
