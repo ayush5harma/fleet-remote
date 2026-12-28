@@ -86,8 +86,11 @@ struct ControlsLayoutTests {
         // A small phone held upright is low under its keyboard and keeps the
         // answers, for which one row is too narrow.
         #expect(layout(width: 375, height: 667, keyboardIsUp: true, covered: 260).rows == [[.replies], [.message]])
-        // Too narrow for the answers beside the message, but for the height.
-        #expect(layout(width: 600, height: 669, keyboardIsUp: true, covered: 300).rows == [[.message]])
+        // Too narrow for one row, the answers keep a row of their own: iPhone
+        // Duo's inner screen, beside its sidebar.
+        let duo = layout(width: 620, height: 669, keyboardIsUp: true, isNarrow: false, covered: 270)
+        #expect(duo.rows == [[.replies], [.message]])
+        #expect(duo.hidesTopBar)
     }
 
     @Test func aFoldAcrossTheScreenPutsTheControlsUnderIt() {

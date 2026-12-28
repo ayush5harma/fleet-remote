@@ -44,10 +44,18 @@ public struct ControlsLayout: Equatable, Sendable {
         widest = isShort ? nil : 620
         var rows: [[Item]] = []
         if hidesTopBar {
-            var row: [Item] = []
-            if composing, needsYou, width >= Self.oneRowWidth { row.append(.replies) }
-            row.append(composing ? .message : .keys)
-            rows = [row]
+            var row: [Item] = [composing ? .message : .keys]
+            var above: [[Item]] = []
+            if composing, needsYou {
+                if width >= Self.oneRowWidth {
+                    row.insert(.replies, at: 0)
+                } else if height >= Self.shortHeight {
+                    // Only the keyboard makes this one low (iPhone Duo's inner
+                    // screen), and it has the room for the answers above.
+                    above = [[.replies]]
+                }
+            }
+            rows = above + [row]
             offersKeys = false
         } else if isShort {
             var upper: [Item] = []
