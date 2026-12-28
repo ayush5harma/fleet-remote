@@ -18,6 +18,26 @@ struct TerminalScreen: View {
     private var scheme: ColorScheme { appearance.scheme ?? systemScheme }
 
     var body: some View {
+        screen
+            .navigationTitle(controller.title)
+            .navigationSubtitle(subtitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { toolbar }
+            .toolbarColorScheme(appearance.scheme, for: .navigationBar)
+            .sheet(isPresented: $showsOptions) { TerminalOptionsView(controller: controller) }
+            // The states behind the pane bar and the quick replies.
+            .task(id: controller.host.generation) { await controller.host.keepRefreshing() }
+            .sensoryFeedback(trigger: controller.shownPane?.state, Self.feedback)
+            .alert(questionTitle, isPresented: isAsking, presenting: controller.question) { question in
+                answers(to: question)
+            } message: { question in
+                details(of: question)
+            }
+    }
+
+    /// The terminal and what lies over and under it. The screen is in parts
+    /// because an older compiler gives up on the whole (seen on the CI runner).
+    private var screen: some View {
         TerminalHost(controller: controller, dark: scheme == .dark, highContrast: contrast == .increased)
             .padding(.horizontal, 8)
             .overlay(alignment: .top) { StatusBanner(controller: controller) }
@@ -32,54 +52,57 @@ struct TerminalScreen: View {
             // a sidebar: that is translucent and would take its colour.
             .background { Color(.terminalGround).ignoresSafeArea(edges: width == .compact ? .all : .vertical) }
             .environment(\.colorScheme, scheme)
-            .navigationTitle(controller.title)
-            .navigationSubtitle(subtitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Keyboard", systemImage: "keyboard") {
-                        controlsAreHidden = false
-                        controller.toggleKeyboard()
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu("More", systemImage: "ellipsis") {
-                        Button(
-                            controlsAreHidden ? "Show Controls" : "Hide Controls",
-                            systemImage: controlsAreHidden ? "chevron.up" : "chevron.down"
-                        ) {
-                            toggleControls()
-                        }
-                        Button("Terminal Options", systemImage: "textformat.size") { showsOptions = true }
-                    }
-                    .accessibilityIdentifier("terminal-more")
-                }
+    }
+
+    /// Only a change on this screen: a pane brought to the front already
+    /// waiting is no news.
+    private static func feedback(_ old: PaneState?, _ new: PaneState?) -> SensoryFeedback? {
+        guard old == .working, new == .needsYou else { return nil }
+        return .warning
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Keyboard", systemImage: "keyboard") {
+                controlsAreHidden = false
+                controller.toggleKeyboard()
             }
-            .toolbarColorScheme(appearance.scheme, for: .navigationBar)
-            .sheet(isPresented: $showsOptions) { TerminalOptionsView(controller: controller) }
-            // The states behind the pane bar and the quick replies.
-            .task(id: controller.host.generation) { await controller.host.keepRefreshing() }
-            .sensoryFeedback(trigger: controller.shownPane?.state) { old, new in
-                // Only a change on this screen: a pane brought to the front
-                // already waiting is no news.
-                old == .working && new == .needsYou ? .warning : nil
-            }
-            .alert(
-                questionTitle, isPresented: Binding(get: { controller.question != nil }, set: { if !$0 { controller.question = nil } }),
-                presenting: controller.question
-            ) { question in
-                switch question {
-                case .paste: Button("Paste") { controller.agree(to: question) }
-                case .open: Button("Open in Browser") { controller.agree(to: question) }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu("More", systemImage: "ellipsis") {
+                Button(
+                    controlsAreHidden ? "Show Controls" : "Hide Controls",
+                    systemImage: controlsAreHidden ? "chevron.up" : "chevron.down"
+                ) {
+                    toggleControls()
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: { question in
-                switch question {
-                case .paste(_, let lines):
-                    Text("Each line may run as soon as it arrives. The first one is:\n\(lines.first)")
-                case .open(let link): Text(link.url.absoluteString.prefix(300))
-                }
+                Button("Terminal Options", systemImage: "textformat.size") { showsOptions = true }
             }
+            .accessibilityIdentifier("terminal-more")
+        }
+    }
+
+    private var isAsking: Binding<Bool> {
+        Binding(get: { controller.question != nil }, set: { if !$0 { controller.question = nil } })
+    }
+
+    @ViewBuilder
+    private func answers(to question: TerminalController.Question) -> some View {
+        switch question {
+        case .paste: Button("Paste") { controller.agree(to: question) }
+        case .open: Button("Open in Browser") { controller.agree(to: question) }
+        }
+        Button("Cancel", role: .cancel) {}
+    }
+
+    @ViewBuilder
+    private func details(of question: TerminalController.Question) -> some View {
+        switch question {
+        case .paste(_, let lines):
+            Text("Each line may run as soon as it arrives. The first one is:\n\(lines.first)")
+        case .open(let link): Text(link.url.absoluteString.prefix(300))
+        }
     }
 
     /// Apart from the controls they press: a shortcut on a button that is put
