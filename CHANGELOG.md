@@ -21,6 +21,8 @@ before a paste work as before.
 - Keyboard shortcuts for panes, refresh, adding and options; hover on iPad.
 - Taller keys, pane bar and send button, and lists that hold at accessibility
   text sizes.
+- iPad: the terminal is no longer empty after a narrow window was made wide
+  while a session was open.
 
 ## 0.2.0 (2026-12-28)
 

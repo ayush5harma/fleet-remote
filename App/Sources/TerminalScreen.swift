@@ -111,32 +111,51 @@ private struct TerminalHost: UIViewRepresentable {
     let dark: Bool
     let highContrast: Bool
 
-    /// SwiftUI can still hold the old wrapper when the layout changes, so the
-    /// terminal is moved into a new one instead of being shared.
+    /// A place for the terminal on screen. When the window changes between the
+    /// narrow and the wide layout, SwiftUI makes several of these, and the last
+    /// one made is not always the one that stays. So the terminal goes to
+    /// whichever comes on screen, and back when that one leaves.
     final class Container: UIView {
-        var controller: TerminalController?
+        private let controller: TerminalController
+
+        init(controller: TerminalController) {
+            self.controller = controller
+            super.init(frame: .zero)
+            controller.places.add(self)
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        private func take() {
+            guard controller.view.superview !== self else { return }
+            addSubview(controller.view)
+            setNeedsLayout()
+        }
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            guard let controller, controller.view.superview === self, bounds.width > 0, bounds.height > 0 else { return }
+            guard controller.view.superview === self, bounds.width > 0, bounds.height > 0 else { return }
             controller.view.frame = bounds
             controller.start()
         }
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            guard window != nil else {
+                guard controller.view.superview === self else { return }
+                for case let place as Container in controller.places.allObjects where place.window != nil {
+                    return place.take()
+                }
+                return
+            }
+            take()
             // With a hardware keyboard, typing should just work. Without one, the
             // on-screen keyboard would cover what the user came to read.
-            if window != nil, GCKeyboard.coalesced != nil { controller?.startTyping() }
+            if GCKeyboard.coalesced != nil { controller.startTyping() }
         }
     }
 
-    func makeUIView(context: Context) -> Container {
-        let container = Container()
-        container.controller = controller
-        container.addSubview(controller.view)
-        return container
-    }
+    func makeUIView(context: Context) -> Container { Container(controller: controller) }
 
     func updateUIView(_ container: Container, context: Context) {
         controller.paint(dark: dark, highContrast: highContrast)

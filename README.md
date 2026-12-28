@@ -87,15 +87,15 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 - attaching to a session
 - with 0.2.0, in a window of four shells: opening a pane full screen, all the pane controls, messages of one and two lines, the quick replies, the extra keys, and the Mac's layout coming back after going back, leaving the app and killing it
 
-**On a real iPad**, the same day: installing 0.2.0, its key, pairing with a link, and the empty screens in both orientations. It was not on the private network, so no session was opened from it.
+**On a real iPad**, the same day, over Tailscale: its key, pairing with a link, the list beside the terminal, zoom, the next, previous and a chosen pane, messages, quick replies and every key of the key row, in both orientations and in a narrow window. The Mac's layout came back after leaving, after 16 seconds in another app and after closing the app. Version 0.2.0 shows an empty terminal when a narrow window is made wide again; closing the app and opening it again helps, and the fix is on `main`.
 
-**Only in the simulator:** sessions and panes on an iPad, in both orientations, and attaching again after the network drops.
+**Only in the simulator:** attaching again after the network drops.
 
 **The 0.3.0 design** has been seen only in the simulator, on phones 375 and 402 points wide and an 11-inch iPad.
 
 **Only in automated tests:** a changed host key, and a host without `phone-access`.
 
-**Not at all:** a narrow iPad window, NetBird from device to device, dictation, a hardware keyboard, and a Linux host. Messages were sent to shells, not yet to a running Claude Code.
+**Not at all:** NetBird from device to device, dictation, a hardware keyboard, and a Linux host. Messages were sent to shells, not yet to a running Claude Code.
 
 ## More
 
