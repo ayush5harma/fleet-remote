@@ -86,7 +86,10 @@ struct RootView: View {
                     switch step {
                     case .host(let id):
                         if let host = model.host(id) {
+                            // A link can open another Mac's page in place of
+                            // this one, which would keep this one's tasks.
                             SessionsView(host: host)
+                                .id(host.id)
                                 .toolbar { ToolbarItem(placement: .topBarTrailing) { ApprovalsButton(host: host) } }
                         }
                     case .pane:
