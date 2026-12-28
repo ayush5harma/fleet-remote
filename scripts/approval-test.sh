@@ -23,12 +23,13 @@ shots=$(cd "$shots" && pwd)
 # Another kind of name would leave the text as it is, and the test green.
 case ${4:-UICTContentSizeCategory} in UICTContentSizeCategory*) ;; *) echo "no text size: $4" >&2; exit 2 ;; esac
 
-export FLEET_REMOTE_TEST_SOCKET=fleetremote-approvals
+# Names of this run's own, as in ui-test.sh.
+export FLEET_REMOTE_TEST_SOCKET=fleetremote-approvals-$$
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/fleetremote-approvals.XXXXXX")
 mac=
 finish() {
   [ -z "$mac" ] || { kill "$mac" 2>/dev/null && wait "$mac" || true; }
-  FLEET_REMOTE_TEST_SOCKET=fleetremote-approvals-2 scripts/scratch-host.sh stop "$scratch/second" || true
+  FLEET_REMOTE_TEST_SOCKET=fleetremote-approvals-$$-2 scripts/scratch-host.sh stop "$scratch/second" || true
   scripts/scratch-host.sh stop "$scratch" || true
   rm -rf "$scratch"
   xcrun simctl shutdown "$device" 2>/dev/null || true
@@ -45,7 +46,7 @@ tm set-option -p -t scratch @fleet_state needs-you
 tests=${TESTS:-ApprovalTests}
 second=
 if [ "$tests" = StackedApprovalTests ]; then
-  second=$(FLEET_REMOTE_TEST_SOCKET=fleetremote-approvals-2 \
+  second=$(FLEET_REMOTE_TEST_SOCKET=fleetremote-approvals-$$-2 \
     scripts/scratch-host.sh start "$scratch/second" "ssh-ed25519 none" --phone-access)
 fi
 if [ -n "${FLEET_CHECKOUT:-}" ]; then

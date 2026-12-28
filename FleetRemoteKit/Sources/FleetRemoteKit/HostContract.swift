@@ -147,6 +147,26 @@ public enum HostContract {
         shell("exec " + tmuxCommands([leaveScrollback(pane), ["send-keys", "-t", pane, reply.rawValue]], socket: socket))
     }
 
+    /// What a pane shows now, as text alone, with the lines tmux wrapped joined.
+    static func screen(pane: String, socket: String?) -> String {
+        shell("exec " + tmuxCommands([["capture-pane", "-p", "-J", "-t", pane]], socket: socket))
+    }
+
+    /// The pane stopped waiting, or shows something else. Nothing was pressed.
+    static let changed = 3
+
+    /// One key for a pane that still waits and still shows what the user saw,
+    /// which comes on standard input. Looked at and pressed in one go on the
+    /// host, so that next to nothing can happen in between.
+    static func answer(_ reply: QuickReply, pane: String, socket: String?) -> String {
+        let state = tmuxCommands([["display-message", "-p", "-t", pane, "#{@fleet_state}"]], socket: socket)
+        let screen = tmuxCommands([["capture-pane", "-p", "-J", "-t", pane]], socket: socket)
+        let press = tmuxCommands([leaveScrollback(pane), ["send-keys", "-t", pane, reply.rawValue]], socket: socket)
+        return shell(
+            "shown=$(cat); [ \"$(\(state))\" = needs-you ] || exit \(changed); "
+                + "[ \"$(\(screen))\" = \"$shown\" ] || exit \(changed); exec \(press)")
+    }
+
     /// Ends tmux's copy mode, which scrolling with a finger starts, and in which
     /// keys are its commands and do not reach the program.
     private static func leaveScrollback(_ pane: String) -> [String] {

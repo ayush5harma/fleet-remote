@@ -121,39 +121,17 @@ extension View {
 }
 
 struct PaneRow: View {
-    let pane: RemotePane
-    let showsState: Bool
-    /// Given where rows of several hosts are mixed.
-    var hostName: String? = nil
-    /// The sidebar's open row, on whose wash grey text does not read.
-    var isOpen = false
-    /// What the row is called by a test.
-    var kind = "pane"
-
-    var body: some View {
-        PaneRowContent(pane: pane, showsState: showsState, hostName: hostName, quiet: isOpen ? .primary : .secondary)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("\(kind)-\(pane.displayTitle)")
-    }
-}
-
-/// Every colour is named: the sidebar turns unnamed text white on the row it
-/// takes for selected, and the wash drawn there is pale.
-private struct PaneRowContent: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var symbolWidth = 24
     let pane: RemotePane
     let showsState: Bool
-    let hostName: String?
-    /// The colour of what is second to the title.
-    let quiet: Color
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             if showsState {
                 StateSymbol(state: pane.state)
                     .font(.body.weight(.medium))
-                    .foregroundStyle(stateColor)
+                    .foregroundStyle(pane.state.color)
                     .frame(width: symbolWidth)
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -163,7 +141,7 @@ private struct PaneRowContent: View {
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 detail
                     .font(.subheadline)
-                    .foregroundStyle(quiet)
+                    .foregroundStyle(.secondary)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 if let step = pane.planStep {
                     HStack(spacing: 8) {
@@ -173,7 +151,7 @@ private struct PaneRowContent: View {
                             .accessibilityHidden(true)
                         Text("\(step.done)/\(step.total)")
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(quiet)
+                            .foregroundStyle(.secondary)
                             .accessibilityLabel("Step \(step.done) of \(step.total)")
                     }
                 }
@@ -185,28 +163,22 @@ private struct PaneRowContent: View {
         }
         .padding(.vertical, 2)
         .contentShape(.rect)
-    }
-
-    /// A quiet state takes the quiet colour, which the open row darkens.
-    private var stateColor: Color {
-        pane.state == .done || pane.state == .unknown ? quiet : pane.state.color
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("pane-\(pane.displayTitle)")
     }
 
     private var detail: Text {
-        // Among several hosts, which one is all there is room to say.
-        let place =
-            hostName
-            ?? [pane.command, "\(pane.sessionName):\(pane.windowIndex)"].filter { !$0.isEmpty }.joined(separator: " · ")
+        let place = [pane.command, "\(pane.sessionName):\(pane.windowIndex)"].filter { !$0.isEmpty }.joined(separator: " · ")
         guard showsState else { return Text(place) }
         let word = Text(pane.state.word).fontWeight(pane.state == .needsYou ? .semibold : .regular)
-            .foregroundStyle(stateColor)
+            .foregroundStyle(pane.state.color)
         return Text("\(word) · \(place)")
     }
 
     @ViewBuilder
     private var time: some View {
         if let activity = pane.activity {
-            LastOutput(date: activity).font(.subheadline).foregroundStyle(quiet)
+            LastOutput(date: activity).font(.subheadline).foregroundStyle(.secondary)
         }
     }
 }

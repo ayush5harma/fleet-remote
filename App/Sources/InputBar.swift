@@ -15,8 +15,10 @@ struct InputBar: View {
     /// What the keyboard takes of it.
     let covered: Double
     @State private var width = 0.0
-    /// The owner's choice to have the keys out where they are folded away.
-    @AppStorage("keysWithQuickReplies") private var keysWanted = false
+    /// The owner's choice to have the keys out. Not the one of 0.4.0, whose
+    /// keys stood under the panes: carried over, it hid the strip.
+    @AppStorage("keysTray") private var keysWanted = false
+    @Environment(AppModel.self) private var model
 
     private var needsYou: Bool { controller.shownPane?.state == .needsYou }
 
@@ -32,8 +34,20 @@ struct InputBar: View {
             keysWanted: keysWanted)
     }
 
-    /// The shown pane waits, or another on this Mac does.
-    private var somethingWaits: Bool { needsYou || !controller.host.waiting.isEmpty }
+    /// Who else waits, on any Mac.
+    private var others: [Inbox.Item] {
+        model.inbox.waiting(besides: .init(host: controller.host.id, pane: controller.pane))
+    }
+
+    /// The shown pane waits, or another does.
+    private var somethingWaits: Bool { needsYou || !others.isEmpty }
+
+    /// Once this one needs nothing, the one that has waited longest is offered.
+    /// Not in a low window, where the terminal needs the height.
+    private var next: Inbox.Item? {
+        guard !needsYou, !ControlsLayout.isShort(height, covered: covered, width: width) else { return nil }
+        return others.first
+    }
 
     var body: some View {
         Group {
@@ -51,6 +65,7 @@ struct InputBar: View {
         let layout = layout
         return GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
+                if let next { NextPill(item: next) { model.open(next) } }
                 ForEach(layout.rows.dropLast(), id: \.self) { row in
                     upper(row, in: layout)
                 }
@@ -64,10 +79,10 @@ struct InputBar: View {
         HStack(spacing: 8) {
             ForEach(row, id: \.self) { item in
                 switch item {
-                case .panes: if let panes { PaneBar(controller: controller, window: panes) }
-                // The pane bar says who waits; without it the replies do.
+                case .panes: if let panes { PaneStrip(controller: controller, window: panes) }
+                // The pane strip says who waits; without it the replies do.
                 case .replies: QuickReplies(controller: controller, showsBubble: !shows(.panes, in: layout))
-                case .keys: KeyRow(controller: controller, repliesShow: shows(.replies, in: layout))
+                case .keys: keys(in: layout)
                 case .message: EmptyView()
                 }
             }
@@ -90,8 +105,12 @@ struct InputBar: View {
                     controller: controller, keys: layout.offersKeys ? $keysWanted : nil,
                     isShort: ControlsLayout.isShort(height, covered: covered, width: width))
             }
-            if row.contains(.keys) { KeyRow(controller: controller, repliesShow: shows(.replies, in: layout)) }
+            if row.contains(.keys) { keys(in: layout) }
         }
+    }
+
+    private func keys(in layout: ControlsLayout) -> some View {
+        Keys(controller: controller, repliesShow: shows(.replies, in: layout), inTwoRows: layout.keysInTwoRows)
     }
 
     private func shows(_ item: ControlsLayout.Item, in layout: ControlsLayout) -> Bool {
@@ -202,16 +221,52 @@ private struct QuickReplies: View {
     }
 }
 
-private struct KeyRow: View {
+private struct Keys: View {
     let controller: TerminalController
     /// The quick replies have esc then.
     let repliesShow: Bool
+    /// Every key in sight, where there is the height for it.
+    let inTwoRows: Bool
     /// A full touch target each. What does not fit is a swipe away, so the
     /// most used come first.
     @ScaledMetric(relativeTo: .callout) private var keyWidth = 44
     @State private var hasMore = false
 
     var body: some View {
+        Group {
+            if inTwoRows { tray } else { row }
+        }
+        .font(.callout.weight(.medium))
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    private var tray: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if !repliesShow { escape }
+                tab
+                shiftTab
+                interrupt
+                controlKey
+                enter
+            }
+            .disabled(controller.phase != .live)
+            HStack(spacing: 0) {
+                arrows
+                // Between the message and typing into the terminal itself.
+                ModeButton(controller: controller)
+                pasteButton.labelStyle(.titleOnly)
+                    .frame(maxWidth: .infinity)
+                    .disabled(controller.phase != .live)
+            }
+            .disabled(controller.phase != .live && controller.inputMode == .keys)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+    }
+
+    private var row: some View {
         HStack(spacing: 0) {
             // Without the field this row is the bottom one, and takes the key
             // that brings the field back.
@@ -227,12 +282,10 @@ private struct KeyRow: View {
             }
             .disabled(controller.phase != .live)
         }
-        .font(.callout.weight(.medium))
         // Clear of the capsule's round ends, which shift-tab touched.
         .padding(.horizontal, 8)
         .clipShape(.capsule)
         .glassEffect(.regular, in: .capsule)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     /// The chevron and the fade are this view's own: hung around the whole row
@@ -267,20 +320,34 @@ private struct KeyRow: View {
 
     private var keys: some View {
         HStack(spacing: 0) {
-            if !repliesShow { key("esc", "Escape", .escape) }
-            key("⇧tab", "Shift Tab", .shiftTab)
-            key("^C", "Control C", .interrupt)
+            if !repliesShow { escape }
+            shiftTab
+            interrupt
             controlKey
-            arrow("arrow.left", "Left") { $0.sendKeyLeft() }
-            arrow("arrow.down", "Down") { $0.sendKeyDown() }
-            arrow("arrow.up", "Up") { $0.sendKeyUp() }
-            arrow("arrow.right", "Right") { $0.sendKeyRight() }
-            Button { controller.press(.return) } label: { shape(Image(systemName: "return")) }
-                .accessibilityShowsLargeContentViewer { Label("Return", systemImage: "return") }
-                .accessibilityLabel("Return").accessibilityIdentifier("key-Return")
-            key("tab", "Tab", .tab)
-            if controller.inputMode == .keys { pasteButton }
+            arrows
+            enter
+            tab
+            if controller.inputMode == .keys { pasteButton.labelStyle(.iconOnly) }
         }
+    }
+
+    private var escape: some View { key("esc", "Escape", .escape) }
+    private var tab: some View { key("tab", "Tab", .tab) }
+    private var shiftTab: some View { key("⇧tab", "Shift Tab", .shiftTab) }
+    private var interrupt: some View { key("^C", "Control C", .interrupt) }
+
+    private var enter: some View {
+        Button { controller.press(.return) } label: { shape(Image(systemName: "return")) }
+            .accessibilityShowsLargeContentViewer { Label("Return", systemImage: "return") }
+            .accessibilityLabel("Return").accessibilityIdentifier("key-Return")
+    }
+
+    @ViewBuilder
+    private var arrows: some View {
+        arrow("arrow.left", "Left") { $0.sendKeyLeft() }
+        arrow("arrow.down", "Down") { $0.sendKeyDown() }
+        arrow("arrow.up", "Up") { $0.sendKeyUp() }
+        arrow("arrow.right", "Right") { $0.sendKeyRight() }
     }
 
     private var controlKey: some View {
@@ -305,7 +372,6 @@ private struct KeyRow: View {
             let text = texts.joined(separator: "\n")
             Task { @MainActor in controller.paste(text) }
         }
-        .labelStyle(.iconOnly)
         .buttonBorderShape(.capsule)
         .tint(Color(.accentFill))
         .frame(minWidth: keyWidth, minHeight: 48)
@@ -342,8 +408,13 @@ private struct ComposerRow: View {
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            ModeButton(controller: controller)
-                .glassEffect(.regular.interactive(), in: .circle)
+            if let keys {
+                keysButton(keys)
+            } else {
+                // No room for the keys beside the message: they take its place.
+                ModeButton(controller: controller)
+                    .glassEffect(.regular.interactive(), in: .circle)
+            }
             ComposerField(controller: controller, text: $controller.draft, isShort: isShort)
                 .overlay(alignment: .topLeading) {
                     if controller.draft.isEmpty {
@@ -360,7 +431,6 @@ private struct ComposerRow: View {
                     }
                 }
                 .glassEffect(.regular, in: .rect(cornerRadius: 24))
-            if let keys { keysButton(keys) }
             Button {
                 controller.sendDraft()
             } label: {
@@ -382,7 +452,7 @@ private struct ComposerRow: View {
         Button {
             shown.wrappedValue.toggle()
         } label: {
-            Image(systemName: "keyboard.badge.ellipsis").font(.body.weight(.medium)).frame(width: 48, height: 48)
+            Image(systemName: "keyboard").font(.body.weight(.medium)).frame(width: 48, height: 48)
                 .contentShape(.circle).hoverEffect(.highlight)
         }
         .foregroundStyle(shown.wrappedValue ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
@@ -390,7 +460,7 @@ private struct ComposerRow: View {
             shown.wrappedValue ? .regular.tint(Color(.accentFill)).interactive() : .regular.interactive(), in: .circle
         )
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .largeContent(shown.wrappedValue ? "Hide Keys" : "Show Keys", "keyboard.badge.ellipsis")
+        .largeContent(shown.wrappedValue ? "Hide Keys" : "Show Keys", "keyboard")
         .accessibilityLabel(shown.wrappedValue ? "Hide Keys" : "Show Keys")
         .accessibilityIdentifier("keys-toggle")
     }

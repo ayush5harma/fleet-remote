@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.0 (2026-12-29)
+
+- The first screen is one list of the sessions on every Mac: the ones that need
+  you, then working, then the rest, and the Macs last.
+- A session that needs you shows the end of its screen there, with 1, 2, 3, y, n
+  and esc. The key is sent only if the pane still waits and its screen is
+  unchanged.
+- A session's panes are a strip that shows each one's state. A button and a count
+  on Back lead to the next one that waits, on any Mac.
+- The keys are behind one button, and come in two rows where there is room.
+- A new look for the approval sheet, with a bar for the time left, and for the
+  list of waiting ones, which now says when a request has a warning. What is
+  signed and how it is approved are unchanged.
+- The first run is one screen with both steps of pairing.
+- An agent's plan, read from its pane title, shows as a bar and "4 of 6" on the
+  first screen.
+- On iPad the Mac's page, with the shield for approvals, opens from its entry
+  under Macs, and a Mac is removed by touching and holding it.
+
 ## 0.4.0 (2026-12-29)
 
 If you approved `sudo` with a test build of this version, put this one on the

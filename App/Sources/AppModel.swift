@@ -38,8 +38,10 @@ final class AppModel {
     }
 
     enum Sheet: Hashable, Identifiable {
-        case add, key
+        case add, scan, key
         case approvals(RemoteHost.ID)
+        /// A Mac's page, where there is no stack to put it on.
+        case mac(RemoteHost.ID)
         var id: Self { self }
     }
     var sheet: Sheet?

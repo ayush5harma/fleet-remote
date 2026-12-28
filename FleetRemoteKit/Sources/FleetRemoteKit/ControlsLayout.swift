@@ -10,6 +10,8 @@ public struct ControlsLayout: Equatable, Sendable {
     public let hidesTopBar: Bool
     /// The keys are folded away, and a button beside the message brings them.
     public let offersKeys: Bool
+    /// There is height for the keys in two rows, each key in sight.
+    public let keysInTwoRows: Bool
     /// Where the controls stop growing, or nil where the sides are needed.
     public let widest: Double?
 
@@ -41,6 +43,7 @@ public struct ControlsLayout: Equatable, Sendable {
     ) {
         let isShort = Self.isShort(height, covered: covered, width: width)
         hidesTopBar = isShort && keyboardIsUp
+        keysInTwoRows = !isShort
         widest = isShort ? nil : 620
         var rows: [[Item]] = []
         if hidesTopBar {
@@ -72,13 +75,15 @@ public struct ControlsLayout: Equatable, Sendable {
             rows.append(last)
             offersKeys = composing
         } else {
-            // Without the message field the keys are how one types, and stay.
-            offersKeys = needsYou && composing
+            offersKeys = composing
+            let keysAreOut = composing && keysWanted
             // With the keyboard up a phone has no room to spare, and the
-            // message has its pane already.
-            if hasPanes, !(keyboardIsUp && isNarrow) { rows.append([.panes]) }
+            // message has its pane already. Keys asked for take the panes'
+            // place.
+            if hasPanes, !(keyboardIsUp && isNarrow), !keysAreOut { rows.append([.panes]) }
             if needsYou { rows.append([.replies]) }
-            if !offersKeys || keysWanted { rows.append([.keys]) }
+            // Without the message field the keys are how one types, and stay.
+            if !composing || keysWanted { rows.append([.keys]) }
             if composing { rows.append([.message]) }
         }
         self.rows = rows

@@ -14,7 +14,10 @@ struct RootView: View {
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
             case .add: AddHostView()
+            case .scan: AddHostView(startsScanning: true)
             case .key: DeviceKeyView()
+            case .mac(let id):
+                if let host = model.host(id) { MacSheet(host: host) }
             case .approvals(let id):
                 if let host = model.host(id) { ApprovalsView(host: host).environment(model.approvals) }
             }
@@ -34,6 +37,8 @@ struct RootView: View {
         }
         // A new pane that waits is the one change worth a tap on the wrist.
         .sensoryFeedback(trigger: waiting) { old, new in new.subtracting(old).isEmpty ? nil : .warning }
+        // A session chosen on a Mac's sheet is behind it.
+        .onChange(of: model.openPane) { if case .mac = model.sheet { model.sheet = nil } }
         .onChange(of: scenePhase) {
             switch scenePhase {
             case .active:
@@ -49,7 +54,7 @@ struct RootView: View {
         Set(model.hosts.flatMap { host in host.waiting.map { "\(host.id) \($0.id)" } })
     }
 
-    // MARK: iPhone: hosts, then sessions, then the terminal
+    // MARK: iPhone: the inbox, then the terminal, or a Mac's page
 
     private enum Step: Hashable {
         case host(RemoteHost.ID)
@@ -59,11 +64,9 @@ struct RootView: View {
     private var path: Binding<[Step]> {
         Binding {
             var steps: [Step] = []
-            if let pane = model.openPane {
-                steps = [.host(pane.host), .pane(pane)]
-            } else if let host = model.openHost {
-                steps = [.host(host)]
-            }
+            // A session opened from the inbox goes back to the inbox.
+            if let host = model.openHost, model.openPane == nil || model.openPane?.host == host { steps.append(.host(host)) }
+            if let pane = model.openPane { steps.append(.pane(pane)) }
             return steps
         } set: { steps in
             var host: RemoteHost.ID?
@@ -81,7 +84,7 @@ struct RootView: View {
 
     private var compact: some View {
         NavigationStack(path: path) {
-            HostsView()
+            InboxView(inSidebar: false)
                 .navigationDestination(for: Step.self) { step in
                     switch step {
                     case .host(let id):
@@ -93,17 +96,19 @@ struct RootView: View {
                                 .toolbar { ToolbarItem(placement: .topBarTrailing) { ApprovalsButton(host: host) } }
                         }
                     case .pane:
-                        if let terminal = model.terminal { TerminalScreen(controller: terminal) }
+                        // The next waiting one takes this one's place in the
+                        // stack, and needs a screen of its own.
+                        if let terminal = model.terminal { TerminalScreen(controller: terminal).id(terminal.route) }
                     }
                 }
         }
     }
 
-    // MARK: iPad: everything in the sidebar, the terminal beside it
+    // MARK: iPad: the inbox in the sidebar, the terminal beside it
 
     private var wide: some View {
         NavigationSplitView {
-            SidebarView()
+            InboxView(inSidebar: true)
                 .navigationSplitViewColumnWidth(min: 280, ideal: 330, max: 420)
         } detail: {
             NavigationStack {
@@ -117,6 +122,22 @@ struct RootView: View {
     }
 }
 
+/// A Mac's page over the iPad's inbox.
+private struct MacSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let host: HostModel
+
+    var body: some View {
+        NavigationStack {
+            SessionsView(host: host)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                    ToolbarItem(placement: .topBarTrailing) { ApprovalsButton(host: host) }
+                }
+        }
+    }
+}
+
 /// The detail column before a session is chosen. What waits is one click away.
 private struct NothingOpen: View {
     @Environment(AppModel.self) private var model
@@ -124,7 +145,11 @@ private struct NothingOpen: View {
     var body: some View {
         // With no Mac there is nothing in the sidebar to choose, and the sidebar
         // may be shut.
-        if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } else { choose }
+        Group {
+            if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } else { choose }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.ground))
     }
 
     private var choose: some View {

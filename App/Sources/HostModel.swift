@@ -27,6 +27,15 @@ final class HostModel: Identifiable {
     /// so that it is still there after a look at the list.
     var drafts: [RemotePane.ID: String] = [:]
 
+    /// What each waiting pane shows, in memory only.
+    private(set) var screens: [RemotePane.ID: PaneScreen] = [:]
+    /// What the last answer from the list came to, in a few words.
+    private(set) var notes: [RemotePane.ID: String] = [:]
+    /// Panes with an answer on its way.
+    private(set) var answering: Set<RemotePane.ID> = []
+    /// The screen each answer was given to, which is not offered a second one.
+    private var answered: [RemotePane.ID: [UInt8]] = [:]
+
     @ObservationIgnored private var pace = RefreshPace()
     @ObservationIgnored private var pause: Duration?
     @ObservationIgnored private var lastRefresh: ContinuousClock.Instant?
@@ -48,6 +57,7 @@ final class HostModel: Identifiable {
         problem = nil
         listing = nil
         network = nil
+        (screens, notes, answered) = ([:], [:], [:])
         pace = RefreshPace()
         switch key {
         case .success(let key): client = HostClient(host: host, connector: NIOSSHConnector(key: key))
@@ -88,6 +98,59 @@ final class HostModel: Identifiable {
                 }
             pause = pace.next(after: error)
         }
+    }
+
+    // MARK: Answering from the list
+
+    /// Whether this screen is still to be answered.
+    func isOpenToAnswer(_ pane: RemotePane.ID) -> Bool {
+        guard let screen = screens[pane], screen.isWhole else { return false }
+        return !answering.contains(pane) && answered[pane] != screen.raw
+    }
+
+    /// Reads the panes that wait, and forgets the others.
+    func readScreens() async {
+        let panes = problem == nil ? waiting.map(\.id) : []
+        for pane in screens.keys where !panes.contains(pane) { forget(pane) }
+        for pane in panes {
+            guard let client, !Task.isCancelled else { return }
+            let screen = try? await client.screen(of: pane)
+            guard client === self.client, !Task.isCancelled else { return }
+            show(screen, in: pane)
+        }
+    }
+
+    /// One key, once, and only if the pane still shows what the user sees here.
+    func answer(_ reply: QuickReply, in pane: RemotePane.ID) async {
+        guard let client, let screen = screens[pane], isOpenToAnswer(pane) else { return }
+        answering.insert(pane)
+        defer { answering.remove(pane) }
+        do {
+            try await client.answer(reply, in: pane, showing: screen)
+            answered[pane] = screen.raw
+            notes[pane] = "Sent \(reply == .escape ? "esc" : reply.rawValue)"
+        } catch HostClient.Failure.paneChanged {
+            notes[pane] = HostClient.Failure.paneChanged.localizedDescription
+            show(try? await client.screen(of: pane), in: pane, keepingNote: true)
+        } catch HostClient.Failure.mayHaveArrived {
+            answered[pane] = screen.raw
+            notes[pane] = HostClient.Failure.mayHaveArrived.localizedDescription
+        } catch {
+            notes[pane] = "Not sent. \(error.localizedDescription)"
+        }
+        await refresh()
+    }
+
+    private func show(_ screen: PaneScreen?, in pane: RemotePane.ID, keepingNote: Bool = false) {
+        guard let screen else { return forget(pane) }
+        guard screens[pane] != screen else { return }
+        screens[pane] = screen
+        // A new question has neither an answer nor a word about one.
+        if !keepingNote, answered[pane] != screen.raw { (notes[pane], answered[pane]) = (nil, nil) }
+    }
+
+    private func forget(_ pane: RemotePane.ID) {
+        (screens[pane], notes[pane], answered[pane]) = (nil, nil, nil)
     }
 
     /// Whether the host said no, so that only `tryAgain` asks it again.

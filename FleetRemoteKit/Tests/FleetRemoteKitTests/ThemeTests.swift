@@ -29,6 +29,16 @@ struct ThemeTests {
         }
     }
 
+    /// The inbox and the approvals stand on the app's own green black.
+    @Test(arguments: Look.all)
+    func textReadsOnTheAppsGrounds(_ look: Look) throws {
+        for surface in try ["Ground", "Card", "CardRaised"].map({ try Self.asset($0, look) }) {
+            for name in ["AccentColor", "NeedsYou", "Highlight"] {
+                #expect(Self.contrast(try Self.asset(name, look), surface) >= 4.5, "\(name) on \(String(surface, radix: 16))")
+            }
+        }
+    }
+
     @Test(arguments: Look.all)
     func whiteReadsOnTheAccentFill(_ look: Look) throws {
         #expect(Self.contrast(0xFFFFFF, try Self.asset("AccentFill", look)) >= 4.5)

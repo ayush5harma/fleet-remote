@@ -12,6 +12,8 @@ struct AddHostView: View {
     @State private var socket = ""
     @State private var scanning = false
     @State private var typing = false
+    /// Opened by a button that says to scan.
+    var startsScanning = false
 
     var body: some View {
         NavigationStack {
@@ -63,6 +65,7 @@ struct AddHostView: View {
                     Text("On a Mac set up by fleet, run `phone-access pair`. It shows a code to scan and a link to paste.\n\nA scanned code or pasted link carries the Mac's key. If you type the address, the app shows the key first: compare it before you trust it.")
                 }
             }
+            .onAppear { if startsScanning, DataScannerViewController.isSupported { scanning = true } }
             .navigationTitle("Add a Mac")
             .navigationBarTitleDisplayMode(.inline)
             .keepsBarWhileScrolling()
@@ -135,7 +138,7 @@ extension View {
 }
 
 /// One of the steps of pairing.
-private struct StepTitle: View {
+struct StepTitle: View {
     let number: Int
     let title: LocalizedStringKey
 

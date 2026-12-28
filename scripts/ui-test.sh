@@ -22,7 +22,9 @@ esac
 mkdir -p "$shots"
 shots=$(cd "$shots" && pwd)
 
-export FLEET_REMOTE_TEST_SOCKET=fleetremote-ui
+# A tmux server of this run's own: with one name for all runs, a second run
+# failed on the first one's sessions and its cleanup killed them.
+export FLEET_REMOTE_TEST_SOCKET=fleetremote-ui-$$
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/fleetremote-ui.XXXXXX")
 tm() { env -u TMUX tmux -u -L "$FLEET_REMOTE_TEST_SOCKET" "$@"; }
 finish() {
@@ -68,6 +70,10 @@ agent "▓▓▓▓░░ 4/6 Run the checks" working '\033[1mRun the checks\033
 agent "Approve the release plan?" needs-you '\033[1mRelease 2.4\033[0m\n\n  \033[32m[x]\033[0m Update the changelog\n  \033[32m[x]\033[0m Run the test suite: 214 passed\n  \033[33m[ ]\033[0m Tag and publish\n\n\033[33mApprove the plan before I tag the release?\033[0m\n\n  1. Yes\n  2. Yes, and publish\n  3. No, tell me what to change\n\n'
 release=$pane
 agent "Translate the strings" working '\033[1mTranslate the strings\033[0m\n\n  de  148 of 148\n  fr   61 of 148\n\n'
+# One more that waits, in a window of its own, for "Next".
+window=
+agent "Fix the flaky test" needs-you '\033[1mFlaky test\033[0m\n\n  Failed 2 of 50 runs\n\n\033[33mRetry it, or fix the race?\033[0m\n\n  1. Retry\n  2. Fix\n\n'
+flaky=$pane
 tm select-window -t work:shell
 server=$(tm display-message -p '#{pid} with #{session_windows} windows')
 
@@ -138,6 +144,12 @@ for expected in composed-12 typed-42 after-49 again-64 cancelled-81 pasted-9 sec
   if grep -qx "$expected" <<<"$screen"; then echo "arrived in tmux: $expected"; else echo "MISSING in tmux: $expected"; status=1; fi
 done
 [ "$(grep -cx pasted-9 <<<"$screen")" -le 1 ] || { echo "the refused paste ran"; status=1; }
+# A phone answers from the list: one key, to that pane and no other.
+if [ -f "$scratch/answered" ]; then
+  keys=$(tm capture-pane -p -J -t "$flaky" | grep -c '^\$ 1$' || true)
+  if [ "$keys" = 1 ]; then echo "answered from the list: one 1 arrived"; else echo "the answer from the list: $keys lines"; status=1; fi
+  ! grep -qx '$ 1' <<<"$screen" || { echo "the answer reached another pane"; status=1; }
+fi
 echo "sizes: $(sort "$scratch/sizes" | uniq -c | tr -s ' ' | tr '\n' ';')"
 [ "$(wc -l <"$scratch/sizes")" -eq 8 ] && awk -F', tmux ' '$1 != $2 { bad = 1 } END { exit bad }' "$scratch/sizes" ||
   { echo "tmux drew for another size than the app's"; status=1; }

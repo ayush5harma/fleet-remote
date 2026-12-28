@@ -35,6 +35,14 @@ guaranteed response time.
   keys. On the host it passes through a tmux buffer that is deleted at once, and
   it is never part of a command line, where other users could see it. A message
   you have not sent is kept in memory only.
+- **Lines and answers on the first screen.** For a pane that needs you, the app
+  reads what its screen shows, over the same connection, and draws the end of it
+  as plain text. It is kept in memory only, never logged, and left out of the
+  picture in the app switcher. An answer there is one key to that one pane, and
+  the host sends it only if the pane still waits and its screen still reads as it
+  did; otherwise nothing is sent. It is never retried. Those lines are written by
+  whatever runs in the pane, so they can claim anything. Where the question may
+  not be whole on them, there are no answers.
 - **Approving `sudo`.** Only on a Mac whose owner turned it on and enrolled this
   device by hand. The key for it is separate from the one the app logs in with.
   It exists only in the Secure Enclave, and iOS lets it sign only after Face ID
@@ -72,7 +80,8 @@ guaranteed response time.
   says so and has you look there first, before anything is enrolled again.
 - **The app switcher.** iOS keeps a picture of the app when it leaves the screen.
   The terminal is covered first, unless you turn that off in Terminal Options.
-  Lists of Macs and sessions, with their names and titles, are not covered.
+  Lists of Macs and sessions, with their names and titles, are not covered; the
+  terminal lines on the first screen are hidden.
 - **Where data goes.** Only to the hosts you add.
 - **What is logged.** A release build logs only whether this device's key is in
   the Secure Enclave or the keychain. A development build (the Debug

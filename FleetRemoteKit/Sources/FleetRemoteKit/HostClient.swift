@@ -40,6 +40,8 @@ public actor HostClient {
         case paneNotFound
         /// The connection failed while a message was on its way.
         case mayHaveArrived
+        /// The pane no longer shows what was answered.
+        case paneChanged
 
         public var errorDescription: String? {
             switch self {
@@ -48,6 +50,7 @@ public actor HostClient {
             case .listingTooSlow: "The Mac is connected but takes too long to list its sessions."
             case .paneNotFound: "That could not be done. The pane may be gone."
             case .mayHaveArrived: "The Mac did not confirm it. Look at the terminal before you send it again."
+            case .paneChanged: "The session moved on. Nothing was sent."
             }
         }
     }
@@ -111,6 +114,20 @@ public actor HostClient {
         try await runOnce(HostContract.press(reply, pane: pane, socket: host.tmuxSocket))
     }
 
+    /// What a pane shows now.
+    public func screen(of pane: RemotePane.ID) async throws -> PaneScreen {
+        guard RemotePane.isValidID(pane) else { throw SSHFailure.requestRefused }
+        let result = try await run(HostContract.screen(pane: pane, socket: host.tmuxSocket))
+        guard result.status == 0 else { throw Failure.paneNotFound }
+        return PaneScreen(raw: Array(result.output))
+    }
+
+    /// One key for a pane that waits, only if it still shows `screen`.
+    public func answer(_ reply: QuickReply, in pane: RemotePane.ID, showing screen: PaneScreen) async throws {
+        guard RemotePane.isValidID(pane) else { throw SSHFailure.requestRefused }
+        try await runOnce(HostContract.answer(reply, pane: pane, socket: host.tmuxSocket), input: screen.raw)
+    }
+
     /// Never tried again after a failure, unlike `run`: the host may have acted
     /// on it and only the answer was lost, and an agent would get it twice.
     private func runOnce(_ command: String, input: [UInt8]? = nil) async throws {
@@ -123,7 +140,11 @@ public actor HostClient {
         } catch {
             throw Failure.mayHaveArrived
         }
-        guard result.status == 0 else { throw Failure.paneNotFound }
+        switch result.status {
+        case 0: return
+        case HostContract.changed: throw Failure.paneChanged
+        default: throw Failure.paneNotFound
+        }
     }
 
     // MARK: Approving sudo
