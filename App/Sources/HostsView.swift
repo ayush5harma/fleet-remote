@@ -133,8 +133,8 @@ private struct WaitingSection: View {
 
 extension View {
     /// The open pane's row, as a wash of the accent. The system's own fill is
-    /// the accent itself, on which no state's colour reads, and the row is not
-    /// told when it is drawn (seen on iPadOS 27).
+    /// the accent itself, on which no state's colour reads, and these rows did
+    /// not see backgroundProminence rise on it (iPadOS 27, cause not found).
     fileprivate func sidebarBackground(open: Bool) -> some View {
         listRowBackground(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
