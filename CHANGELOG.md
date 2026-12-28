@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-29)
+
+If you approved `sudo` with a test build of this version, put this one on the
+phone before you update fleet on the Mac. The older builds refuse what the newer
+fleet sends.
 
 - Approve a waiting `sudo` on a Mac with Face ID, one command at a time, where
   fleet's phone approval is on. It shows the whole request and warns about what
