@@ -21,6 +21,7 @@ class ApprovalTestCase: XCTestCase {
     }
 
     func pair(as name: String) throws {
+        app.buttons["main-more"].firstMatch.waitAndTap()
         app.buttons["This Device's Key"].firstMatch.waitAndTap()
         let key = app.staticTexts["public-key"]
         XCTAssertTrue(key.waitForExistence(timeout: 10))
