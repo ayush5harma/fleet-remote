@@ -66,7 +66,7 @@ tm select-window -t work:shell
     # The size the app asked for, and the one tmux draws for.
     if [ -f "$scratch/measure" ]; then
       asked=$(stty -f "$(tm list-clients -F '#{client_tty}' | head -1)" size)
-      echo "$asked, tmux $(tm list-clients -F '#{client_height} #{client_width}' | head -1)" >>"$scratch/sizes"
+      echo "$asked, tmux $(tm list-clients -F '#{client_height} #{client_width}' | head -1)" >>"$scratch/$(cat "$scratch/measure")"
       rm "$scratch/measure"
     fi
     sleep 0.3
@@ -106,6 +106,7 @@ done
 echo "sizes: $(sort "$scratch/sizes" | uniq -c | tr -s ' ' | tr '\n' ';')"
 [ "$(wc -l <"$scratch/sizes")" -eq 8 ] && awk -F', tmux ' '$1 != $2 { bad = 1 } END { exit bad }' "$scratch/sizes" ||
   { echo "tmux drew for another size than the app's"; status=1; }
+[ ! -f "$scratch/widths" ] || echo "iPad wide, narrow, wide: $(tr '\n' ';' <"$scratch/widths")"
 # The app is gone by now, and nothing told the host to zoom out.
 layout=$(tm display-message -p -t "$release" '#{window_zoomed_flag} of #{window_panes} panes')
 echo "zoomed after the app ended: $layout"

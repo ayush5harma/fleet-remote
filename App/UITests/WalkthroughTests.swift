@@ -54,6 +54,7 @@ final class WalkthroughTests: XCTestCase {
         pause(1)
         save("terminal")
         try movesBetweenPanes()
+        try widensANarrowWindow()
 
         // An agent's pane opens with the message field.
         let composer = app.textViews["composer"]
@@ -104,13 +105,59 @@ final class WalkthroughTests: XCTestCase {
         saveAppSwitcher()
     }
 
-    /// scripts/ui-test.sh compares the terminal's size with tmux's.
-    private func measure() throws {
+    /// scripts/ui-test.sh compares the terminal's size with tmux's. Returns the
+    /// line it added to the named file.
+    @discardableResult
+    private func measure(into name: String = "sizes") throws -> String {
         pause(1.5)
-        let mark = URL(filePath: values["SCRATCH_DIR"]!).appending(path: "measure")
-        try "now".write(to: mark, atomically: true, encoding: .utf8)
+        let scratch = URL(filePath: values["SCRATCH_DIR"]!)
+        let mark = scratch.appending(path: "measure")
+        try name.write(to: mark, atomically: true, encoding: .utf8)
         for _ in 0..<20 where FileManager.default.fileExists(atPath: mark.path) { pause(0.3) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: mark.path))
+        let lines = try String(contentsOf: scratch.appending(path: name), encoding: .utf8).split(separator: "\n")
+        return try String(XCTUnwrap(lines.last))
+    }
+
+    /// An iPad window dragged narrow and wide again with a session open. That
+    /// once left the terminal off the screen, and tmux at a width from the
+    /// middle of the change.
+    private func widensANarrowWindow() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let terminal = app.descendants(matching: .any)["terminal"].firstMatch
+        XCTAssertTrue(terminal.waitForExistence(timeout: 5))
+        let window = app.windows.firstMatch
+        // The keyboard would cover the corner that the window is resized by, and
+        // a new layout brings it up again.
+        func hideKeyboard() {
+            guard app.keyboards.firstMatch.exists else { return }
+            app.navigationBars.buttons["Keyboard"].firstMatch.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        }
+        func drag(by distance: CGFloat) {
+            hideKeyboard()
+            let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -6, dy: -6))
+            corner.press(forDuration: 0.2, thenDragTo: corner.withOffset(CGVector(dx: distance, dy: 0)))
+            pause(3)
+            hideKeyboard()
+        }
+        // iPadOS keeps a window's size from one run to the next.
+        let screen = XCUIApplication(bundleIdentifier: "com.apple.springboard").frame
+        let edge = max(screen.width, screen.height)
+        if window.frame.width < edge * 0.9 { drag(by: edge) }
+        let full = window.frame.width
+        XCTAssertGreaterThan(full, edge * 0.9, "the window starts wide")
+        let wide = try measure(into: "widths")
+        drag(by: -full * 0.6)
+        XCTAssertLessThan(window.frame.width, full / 2, "the window is narrow")
+        XCTAssertTrue(terminal.waitForExistence(timeout: 5), "the terminal is in the narrow window")
+        save("narrow")
+        XCTAssertNotEqual(try measure(into: "widths"), wide)
+        drag(by: full)
+        XCTAssertTrue(terminal.waitForExistence(timeout: 5), "the terminal is back in the wide window")
+        XCTAssertGreaterThan(terminal.frame.width, full / 2)
+        save("widened")
+        XCTAssertEqual(try measure(into: "widths"), wide)
     }
 
     private func movesBetweenPanes() throws {
