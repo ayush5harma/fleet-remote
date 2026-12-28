@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.1 (not released)
+## Unreleased
 
 Layout in every orientation, and on iPhone Duo. Nothing about pairing, keys or
 pasting changed.

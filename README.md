@@ -99,7 +99,7 @@ Version 0.3.0, on 28 December 2026, against one Mac with fleet's `phone-access`,
 
 **Not at all:** NetBird from device to device, dictation, a hardware keyboard, and a Linux host. Messages were sent to shells, not yet to a running Claude Code.
 
-**0.3.1, on a device:** nothing yet. Its layout has run in simulators only, and iPhone Duo's half-open layout has not run anywhere: the simulator refuses to move the hinge from a test.
+**The layout for every orientation and iPhone Duo, on a device:** nothing yet. It has run in simulators only, and iPhone Duo's half-open layout has not run anywhere: the simulator refuses to move the hinge from a test.
 
 ## More
 
