@@ -41,6 +41,16 @@ struct TerminalRulesTests {
         #expect(HostCopy.decide(Data(), allowed: true) == .notText)
     }
 
+    @Test func noSizeIsTooSmallForTmux() {
+        for (columns, rows) in [(0, 0), (-1, -40), (1, 1), (2, 2)] {
+            #expect(TerminalSize(columns: columns, rows: rows) == TerminalSize(columns: 2, rows: 3))
+        }
+        let phone = TerminalSize(columns: 53, rows: 1)
+        #expect(phone.columns == 53 && phone.rows == 3)
+        let usual = TerminalSize(columns: 80, rows: 24)
+        #expect(usual.columns == 80 && usual.rows == 24)
+    }
+
     @Test func onlyTheViewsSizeInCharactersIsItsSizeReport() {
         #expect(TerminalReport.isSize(Array("\u{1b}[8;1;52t".utf8)[...]))
         for other in ["\u{1b}[4;45;1144t", "\u{1b}[A", "\u{1b}[8~", "8;1;52t", "t", ""] {

@@ -1,14 +1,16 @@
 import Foundation
 
 public struct TerminalSize: Hashable, Sendable {
-    public var columns: Int
-    public var rows: Int
+    public let columns: Int
+    public let rows: Int
 
+    /// Never below two columns, and two rows beside tmux's status line. A view
+    /// reports zero while it is laid out, and large text over a keyboard leaves
+    /// it a single row. tmux 3.8 was seen to survive any window size, down to
+    /// zero, but not to draw anything of use, and other versions are not known.
     public init(columns: Int, rows: Int) {
-        // A view reports zero while it is laid out, and a zero-sized terminal
-        // makes tmux draw nothing.
         self.columns = max(columns, 2)
-        self.rows = max(rows, 2)
+        self.rows = max(rows, 3)
     }
 }
 
