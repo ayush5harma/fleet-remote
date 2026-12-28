@@ -13,6 +13,8 @@ final class ApprovalCenter {
         case unknown
         /// This host does not ask phones. Nothing about it is shown.
         case notOffered
+        /// It did, or has this device's key, and its owner turned it off there.
+        case turnedOff
         /// The user turned it off here.
         case off
         case noKey
@@ -163,7 +165,7 @@ final class ApprovalCenter {
         // What still waits comes again with the next watch.
         queue.forget(host)
         switch listening[host] {
-        case .listening, .elsewhere, .failed: listening[host] = .starting
+        case .listening, .turnedOff, .elsewhere, .failed: listening[host] = .starting
         default: break
         }
         showQueue()
@@ -187,11 +189,22 @@ final class ApprovalCenter {
                 DevelopmentLog.note("Stopped listening for sudo: \(error)")
                 if listening[host.id] == .listening { (pace, turnedAway) = (RefreshPace(), 0) }
                 // Offered or not, a host never asked yet shows nothing.
-                let known = isOffered(by: host.id)
+                let known = isOffered(by: host.id) || approvers[host.id]?.contains(where: isThisDevice) == true
                 var pause = pace.next(after: error) ?? .seconds(60)
                 switch error {
                 case HostClient.WatchFailure.notOffered:
                     listening[host.id] = .notOffered
+                    return
+                case HostClient.WatchFailure.turnedOff:
+                    // A Mac that never asked this device is none of its business.
+                    guard known else {
+                        listening[host.id] = .notOffered
+                        return
+                    }
+                    listening[host.id] = .turnedOff
+                    pause = .seconds(60)
+                case HostClient.WatchFailure.notEnrolled:
+                    listening[host.id] = .notEnrolled
                     return
                 case HostClient.WatchFailure.elsewhere:
                     // The first time it can be this device's own last watch,
@@ -200,8 +213,7 @@ final class ApprovalCenter {
                     listening[host.id] = turnedAway > 1 ? .elsewhere : .starting
                     pause = .seconds(turnedAway > 1 ? 20 : 3)
                 case is HostClient.WatchFailure, is ApprovalRefusal:
-                    let isEnrolled = approvers[host.id]?.contains(where: isThisDevice) == true
-                    listening[host.id] = known || isEnrolled ? .failed(error.localizedDescription) : .unknown
+                    listening[host.id] = known ? .failed(error.localizedDescription) : .unknown
                 default: listening[host.id] = known ? .starting : .unknown
                 }
                 if (error as? SSHFailure)?.needsTheUser == true { refused = host.generation }
@@ -223,17 +235,13 @@ final class ApprovalCenter {
             listening[host.id] = .off
             return
         }
-        let state: Listening
-        if usableKey == nil {
-            state = .noKey
-        } else if !approvers.contains(where: isThisDevice) {
-            state = .notEnrolled
-        } else {
-            return try await client.watchApprovals { [weak self] event in await self?.heard(event, from: host) }
+        guard let key = usableKey else {
+            let offered = try await client.offersApprovals()
+            try Task.checkCancellation()
+            listening[host.id] = offered ? .noKey : .notOffered
+            return
         }
-        let offered = try await client.offersApprovals()
-        try Task.checkCancellation()
-        listening[host.id] = offered ? state : .notOffered
+        try await client.watchApprovals(key: key.fingerprint) { [weak self] event in await self?.heard(event, from: host) }
     }
 
     private func heard(_ event: ApprovalEvent, from host: HostModel) {

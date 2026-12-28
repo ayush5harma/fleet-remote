@@ -60,6 +60,15 @@ struct ApprovalsView: View {
                 }
             LabeledContent("Now") { Text(verbatim: state) }
                 .accessibilityIdentifier("approval-state")
+            if let refusal {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: refusal.localizedDescription)
+                    if let next = refusal.recoverySuggestion { Text(verbatim: next).foregroundStyle(.secondary) }
+                }
+                .font(.subheadline)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("approval-refused-watch")
+            }
         } footer: {
             Text(
                 "When something on \(Text(verbatim: name)) runs sudo, the command appears here while this app is open, and \(Biometry.name) approves that one command. It covers only sudo: not the password windows of macOS, su, SSH passphrases or the keychain. Without an answer, sudo asks at the Mac as before."
@@ -71,11 +80,23 @@ struct ApprovalsView: View {
         switch center.listening[host.id] {
         case .listening: "Listening"
         case .off: "Off"
-        case .noKey, .notEnrolled: "Needs the steps below"
+        case .turnedOff: "Turned off at the Mac"
+        case .noKey: "Needs a key"
+        case .notEnrolled: "Not enrolled"
         case .elsewhere: "Another device is listening"
         case .failed(let text): text
         case .starting: "Connecting"
         case nil, .unknown, .notOffered: "Not available"
+        }
+    }
+
+    /// Why the Mac does not let this device listen, and what to do about it.
+    private var refusal: HostClient.WatchFailure? {
+        switch center.listening[host.id] {
+        case .turnedOff: .turnedOff
+        case .elsewhere: .elsewhere
+        case .notEnrolled: .notEnrolled
+        default: nil
         }
     }
 
@@ -279,7 +300,7 @@ struct ApprovalsButton: View {
     private var symbol: String {
         switch model.approvals.listening[host.id] {
         case .listening, .starting: "lock.shield.fill"
-        case .off: "lock.slash"
+        case .off, .turnedOff: "lock.slash"
         default: "lock.shield"
         }
     }

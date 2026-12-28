@@ -276,16 +276,18 @@ extension ApprovalVectors.Vector {
     ])
     func seesThatFilesAreEdited(arguments: [String]) throws {
         let request = try request(arguments)
-        #expect(request.editsFiles && !request.isLookedUp)
-        #expect(request.warnings.contains(.editsFiles) && !request.hasOtherName)
+        #expect(request.editedFiles == [arguments.last!] && !request.isLookedUp)
+        #expect(request.warnings.contains(.editsFiles))
     }
 
     @Test func seesAnotherName() throws {
         #expect(try request(["true", "rm"]).warnings.contains(.otherName("true")))
         #expect(try request(["", "rm"]).warnings.contains(.otherName("")))
-        // It says so itself, which proves nothing.
+        // The Mac asks only for one that really is sudo, so this one runs a
+        // command, whatever it calls itself.
         let edit = try request(["sudoedit", "/tmp/x"])
-        #expect(edit.hasOtherName && !edit.editsFiles && edit.warnings.contains(.otherName("sudoedit")))
+        #expect(edit.editedFiles == nil && edit.warnings.contains(.otherName("sudoedit")))
+        #expect(try request(["sudo", "-He", "-u", "dev", "a", "b"]).editedFiles == ["a", "b"])
         #expect(try request(["/usr/bin/sudo", "sed", "-e", "x"]).warnings == [.environment(["PATH"])])
     }
 
@@ -504,6 +506,7 @@ extension ApprovalVectors.Vector {
         FakeConnection { _ in CommandResult(status: status, output: Data(output.utf8), errorText: error) }
     }
 
+    private let deviceKey = HostKeyFingerprint(keyA)!
     private static let off = "phone-access: phone approval is not on for this Mac: sc.features.phoneApproval = true; then nix-switch\n"
     private static let busy = "phone-access: another 'approvals watch' is already listening for this user\n"
 
@@ -511,8 +514,10 @@ extension ApprovalVectors.Vector {
         let on = says(0, "{\"heartbeat\":1}\n")
         #expect(try await client(on).offersApprovals())
         #expect(on.inputs == [[]], "its input ends at once, so that it lets go again")
-        #expect(try await client(says(1, "", Self.busy)).offersApprovals())
-        for no in [says(1, "", Self.off), says(127), says(2, "", "usage: phone-access ...")] {
+        #expect(try await client(says(4, "", Self.busy)).offersApprovals())
+        #expect(on.commands[0].hasSuffix("approvals watch --json'"), "a device without a key names none")
+        await #expect(throws: HostClient.WatchFailure.turnedOff) { try await client(says(3, "", Self.off)).offersApprovals() }
+        for no in [says(127), says(2, "", "usage: phone-access ...")] {
             #expect(try await client(no).offersApprovals() == false)
         }
         await #expect(throws: HostClient.WatchFailure.ended("/var/db/x is not there: run nix-switch")) {
@@ -529,7 +534,7 @@ extension ApprovalVectors.Vector {
         let client = HostClient(host: host, connector: FakeConnector([connection]))
         #expect(try await client.approvers() == nil)
         #expect(try await client.offersApprovals() == false)
-        await #expect(throws: HostClient.WatchFailure.notOffered) { try await client.watchApprovals { _ in } }
+        await #expect(throws: HostClient.WatchFailure.notOffered) { try await client.watchApprovals(key: deviceKey) { _ in } }
         #expect(connection.commands.isEmpty)
     }
 
@@ -538,7 +543,7 @@ extension ApprovalVectors.Vector {
         let connection = FakeConnection(processes: [process]) { _ in CommandResult(status: 0, output: Data()) }
         let client = client(connection)
         let (events, sink) = AsyncStream<ApprovalEvent>.makeStream()
-        let watching = Task { try await client.watchApprovals { sink.yield($0) } }
+        let watching = Task { try await client.watchApprovals(key: deviceKey) { sink.yield($0) } }
         let bytes = ApprovalVectors.plain.bytes
         process.say("{\"heartbeat\":5}\n{\"id\":\"\(id)\",\"req")
         process.say("uest\":\"\(bytes.base64EncodedString())\"}\n")
@@ -546,6 +551,7 @@ extension ApprovalVectors.Vector {
         #expect(await iterator.next() == .heartbeat(5))
         #expect(await iterator.next() == .request(id: id, bytes: bytes))
         #expect(!process.isClosed)
+        #expect(connection.commands.last?.hasSuffix("approvals watch --json --key=\(deviceKey)'") == true)
         watching.cancel()
         await #expect(throws: CancellationError.self) { try await watching.value }
         #expect(process.isClosed, "or the Mac goes on asking a phone that is not there")
@@ -557,25 +563,29 @@ extension ApprovalVectors.Vector {
             let process = FakeProcess()
             process.end(status: status, errorText: text)
             let connection = FakeConnection(processes: [process]) { _ in CommandResult(status: 0, output: Data()) }
-            do { try await client(connection).watchApprovals { _ in } } catch { return error }
+            do { try await client(connection).watchApprovals(key: deviceKey) { _ in } } catch { return error }
             return nil
         }
-        #expect(await end(1, Self.busy) as? HostClient.WatchFailure == .elsewhere)
-        #expect(await end(1, Self.off) as? HostClient.WatchFailure == .notOffered)
-        #expect(await end(2, "usage") as? HostClient.WatchFailure == .notOffered)
+        // By the status alone: the words are the Mac's to change.
+        for (status, failure) in [(2, HostClient.WatchFailure.notOffered), (3, .turnedOff), (4, .elsewhere), (5, .notEnrolled)] {
+            #expect(await end(status, "") as? HostClient.WatchFailure == failure)
+        }
+        #expect(await end(1, Self.busy) as? HostClient.WatchFailure == .ended("another 'approvals watch' is already listening for this user"))
+        let told: [HostClient.WatchFailure] = [.turnedOff, .elsewhere, .notEnrolled]
+        #expect(Set(told.compactMap(\.errorDescription)).count == 3 && Set(told.compactMap(\.recoverySuggestion)).count == 3)
         #expect(await end(0, "") as? HostClient.WatchFailure == .ended(""))
 
         let silent = FakeProcess()
         let connection = FakeConnection(processes: [silent]) { _ in CommandResult(status: 0, output: Data()) }
         await #expect(throws: SSHFailure.timedOut) {
-            try await client(connection).watchApprovals(silence: .milliseconds(50)) { _ in }
+            try await client(connection).watchApprovals(key: deviceKey, silence: .milliseconds(50)) { _ in }
         }
         #expect(silent.isClosed)
 
         let odd = FakeProcess()
         odd.say("Welcome to example-mac\n")
         let greeting = FakeConnection(processes: [odd]) { _ in CommandResult(status: 0, output: Data()) }
-        await #expect(throws: HostClient.WatchFailure.self) { try await client(greeting).watchApprovals { _ in } }
+        await #expect(throws: HostClient.WatchFailure.self) { try await client(greeting).watchApprovals(key: deviceKey) { _ in } }
     }
 
     @Test func answersOnceAndOnlyOnce() async throws {

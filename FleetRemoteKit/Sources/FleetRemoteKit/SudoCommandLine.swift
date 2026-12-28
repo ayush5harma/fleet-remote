@@ -19,9 +19,10 @@ struct SudoCommandLine: Hashable {
     private(set) var opensShell = false
     /// `-e`: the words after the options are files.
     private(set) var edits = false
-    /// The name in the first word, when that is not `sudo`. As `sudoedit` it
-    /// edits files too, but it goes by the file that was started, and the first
-    /// word is whatever its caller put there.
+    /// The name in the first word, when that is not `sudo`. It decides nothing:
+    /// `sudo` goes by the file that was started, the first word is whatever its
+    /// caller put there, and the Mac asks no phone when that file has another
+    /// name, such as `sudoedit`.
     private(set) var otherName: String?
     /// The names of the variables that the command line sets.
     private(set) var assigned: [String] = []

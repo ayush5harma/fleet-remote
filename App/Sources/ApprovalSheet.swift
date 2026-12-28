@@ -159,7 +159,7 @@ struct ApprovalSheet: View {
         case .asking: Label("Waiting for \(Biometry.name)", systemImage: Biometry.symbol)
         case .sending: Label("Sending", systemImage: "arrow.up")
         case .sent(approved: true):
-            Label("Sent. The Mac checks the signature and runs it.", systemImage: "checkmark.shield")
+            Label("Sent. The Mac still has to check the signature.", systemImage: "checkmark.shield")
                 .foregroundStyle(.tint)
         case .sent(approved: false): Label("Denied", systemImage: "xmark")
         case .failed(let text, _):
@@ -208,7 +208,7 @@ private struct RequestDetails: View {
     var body: some View {
         let warnings = request.warnings
         VStack(alignment: .leading, spacing: 20) {
-            Text(verbatim: "\(verb) this as \(VisibleText(request.runsAs).flat)?")
+            Text(verbatim: "\(what) as \(VisibleText(request.runsAs).flat)?")
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
             Warnings(warnings: warnings.filter { !$0.isAboutEnvironment })
@@ -222,7 +222,10 @@ private struct RequestDetails: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var verb: String { request.editsFiles ? "Edit" : request.hasOtherName ? "Run or edit" : "Run" }
+    private var what: String {
+        guard let files = request.editedFiles else { return "Run this" }
+        return files.count == 1 && !request.isTruncated ? "Edit this file" : "Edit these files"
+    }
 
     /// Out of room, the Mac sends what is left with nothing in it.
     private var empty: String { request.isTruncated ? "⟨empty or cut⟩" : "⟨empty⟩" }
@@ -245,7 +248,7 @@ private struct RequestDetails: View {
 
     private var facts: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Fact(title: "Runs as", value: request.runsAs)
+            Fact(title: request.editedFiles == nil ? "Runs as" : "Edits as", value: request.runsAs)
             if let group = request.runsInGroup { Fact(title: "In the group", value: group) }
             Fact(title: "Asked by", value: "\(request.user) (\(request.uid))")
             Fact(title: "Folder", value: request.folder)
@@ -397,7 +400,7 @@ extension ApprovalWarning {
         case .unknownOption: "Has an option of sudo this app does not know"
         case .rootShell: "Opens a shell"
         case .editsFiles: "Edits files"
-        case .otherName: "Was not started as sudo"
+        case .otherName: "Goes by a name its caller made up"
         case .assignments: "Sets variables for the command"
         case .hiddenCharacters: "Has characters that hide"
         case .unusualCharacters: "Has unusual characters"
@@ -418,7 +421,7 @@ extension ApprovalWarning {
         case .editsFiles:
             return "The words after the options are files. The editor of whoever ran sudo changes them, and they are written back with these rights. You do not see the changes."
         case .otherName(let name):
-            return "The first word is \(name.isEmpty ? "empty" : VisibleText(name).flat). It is sudo that asks, but started as sudoedit it edits files instead of running a command, and the request does not tell which. Read the words after the options as either."
+            return "The first word is \(name.isEmpty ? "empty" : VisibleText(name).flat). It is sudo that asks, and it reads the words after that one as always."
         case .assignments(let names):
             return "\(names.map { VisibleText($0).flat }.formatted(.list(type: .and))): written into the command below, and passed on to what runs. They can change what it does."
         case .hiddenCharacters(let characters):
@@ -432,7 +435,7 @@ extension ApprovalWarning {
                 text.append(
                     isLookedUp
                         ? "The command is a bare name, so PATH decides which file runs."
-                        : "PATH decides which programs the command finds.")
+                        : "PATH decides which programs it finds.")
             }
             if !editors.isEmpty {
                 text.append("\(editors.formatted(.list(type: .and))) can name programs or settings that then run with these rights.")

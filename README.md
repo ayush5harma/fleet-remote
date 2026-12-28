@@ -63,17 +63,18 @@ A `sudo` in a session you cannot reach waits for a password that nobody types. O
 
 **It covers `sudo` and nothing else.** Not the password windows of macOS, not `su`, not SSH passphrases or the keychain.
 
-1. Open the Mac in the app and tap the shield. It is there only if the Mac asks phones.
+1. Open the Mac in the app and tap the shield. It is there only if the Mac asks phones, or did before.
 2. Tap **Make a Key for Approving**. This is a second key, only for this.
 3. Follow the steps on the screen: at the Mac you run one command, type the last 12 characters of the key's fingerprint as the phone shows them, and then compare all of it in another window.
 
 Good to know:
 
-- The app listens only while it is on the screen. A Mac asks one device at a time.
+- The app listens only while it is on the screen. A Mac asks one device at a time. If it does not let this one listen, the screen behind the shield says why and what to do: approval is turned off there, another device is listening, or this key is not enrolled.
+- `sudo -e` is shown as editing files, not as running a command. Under any other name than `sudo`, such as `sudoedit`, the Mac does not ask a phone at all.
 - Read before you approve. The app warns when the Mac cut the command, when variables are passed on that you cannot see, when the command line sets some itself, and when the text holds characters that hide or imitate others. **Approve** works only after you have scrolled to the end.
 - One approval is for one `sudo`. Only a Mac with fleet's `sudoRemembers` turned on also lets the next ones in that terminal through, for five minutes.
 - Adding or changing a face or finger on the device ends the key. The app says so; make a new one and enroll it again.
-- The same screen turns listening off for that Mac and lists every key that can approve there. Remove any you do not know.
+- The screen behind the shield also turns listening off for that Mac and lists every key that can approve there. Remove any you do not know.
 - Added the Mac by hand? If the app says that a request comes from another Mac, pair once with the code that `phone-access pair` shows.
 
 ## Good to know

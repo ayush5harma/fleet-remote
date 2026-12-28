@@ -196,16 +196,25 @@ public enum HostContract {
 
     /// What fleet's docs/phone-approval.md gives an app. A `phone-access` from
     /// before it answers each with a usage error.
-    static let watchApprovals = shell("command -v phone-access >/dev/null 2>&1 || exit \(notFound); exec phone-access approvals watch --json")
+    ///
+    /// A fingerprint is `SHA256:` and base64, which its type guarantees, so it
+    /// holds nothing that a shell would read as anything else.
+    static func watchApprovals(key: HostKeyFingerprint? = nil) -> String {
+        let option = key.map { " --key=\($0.description)" } ?? ""
+        return shell("command -v phone-access >/dev/null 2>&1 || exit \(notFound); exec phone-access approvals watch --json\(option)")
+    }
     static let answerApproval = shell("exec phone-access approvals respond")
     static let listApprovers = shell("command -v phone-access >/dev/null 2>&1 || exit \(notFound); exec phone-access approver list --json")
 
-    /// Why a watch ended by itself, from what it said.
+    /// Why a watch ended by itself.
     static func watchEnd(status: Int?, errorText: String) -> HostClient.WatchFailure {
-        // One status for all three, so the words have to tell them apart.
-        if errorText.contains("already listening") { return .elsewhere }
-        if status == notFound || status == 2 || errorText.contains("phone approval is not on") { return .notOffered }
-        return .ended(said(errorText))
+        switch status {
+        case notFound, 2: .notOffered
+        case 3: .turnedOff
+        case 4: .elsewhere
+        case 5: .notEnrolled
+        default: .ended(said(errorText))
+        }
     }
 
     /// What the command said, fit for one line on a screen.

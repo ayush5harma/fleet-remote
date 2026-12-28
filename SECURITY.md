@@ -47,11 +47,12 @@ guaranteed response time.
   for you. The app reads it strictly and refuses what it does not fully know. It
   shows all of it as plain text, names characters that hide or reorder others,
   warns about what is missing, and enables Approve only after a second and after
-  you have reached the end. A request that names another Mac than the one it came
-  from cannot be approved. **One thing it cannot see:** started through a link
-  named `sudoedit`, `sudo` lets the caller's editor change the files it is given
-  instead of running them, and a request of protocol version 1 does not say so.
-  Until the Mac refuses to ask for those, "Run this" can also mean "edit this".
+  you have reached the end. Which Mac asks is decided by its pinned host key; a
+  request that names another one, as one passed on from there would, cannot be
+  approved. `sudo -e` is shown as editing files: you see which, not what the
+  caller's editor changes in them. Under another name than its own, such as
+  through a link called `sudoedit`, `sudo` can edit files without its command
+  line saying so, and fleet asks no phone then.
   What is shown is the command, not the file that will run: read fleet's
   [phone approval](https://github.com/ayush5harma/fleet/blob/main/docs/phone-approval.md)
   before you rely on it.

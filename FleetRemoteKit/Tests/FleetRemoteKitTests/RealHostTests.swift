@@ -488,23 +488,27 @@
             let client = scratch.client()
             let listing = try await client.sessions()
             #expect(try await client.approvers() == nil, "a phone-access without the feature")
-            await #expect(throws: HostClient.WatchFailure.notOffered) { try await client.watchApprovals { _ in } }
+            let key = HostKeyFingerprint(keyA)!
+            await #expect(throws: HostClient.WatchFailure.notOffered) { try await client.watchApprovals(key: key) { _ in } }
 
             for name in ["requests", "responses"] {
                 try FileManager.default.createDirectory(at: folder.appending(path: name), withIntermediateDirectories: true)
             }
             try Data().write(to: folder.appending(path: "off"))
-            #expect(try await client.offersApprovals() == false)
+            await #expect(throws: HostClient.WatchFailure.turnedOff) { try await client.offersApprovals() }
+            await #expect(throws: HostClient.WatchFailure.turnedOff) { try await client.watchApprovals(key: key) { _ in } }
             try FileManager.default.removeItem(at: folder.appending(path: "off"))
             #expect(try await client.offersApprovals())
             #expect(try await client.approvers() == [])
+            await #expect(throws: HostClient.WatchFailure.notEnrolled) { try await client.watchApprovals(key: key) { _ in } }
+            try Data(#"[{"name":"my-phone","fingerprint":"\#(key)","added":1}]"#.utf8).write(to: folder.appending(path: "approvers.json"))
 
             let vector = ApprovalVectors.plain
             try vector.bytes.write(to: folder.appending(path: "requests/\(ApprovalVectors.id).req"))
             let terminal = try await client.attach(
                 to: listing.panes[0].id, source: listing.source, fullScreen: false, size: TerminalSize(columns: 80, rows: 24))
             let (events, heard) = AsyncStream<ApprovalEvent>.makeStream()
-            let watch = Task { try await client.watchApprovals { heard.yield($0) } }
+            let watch = Task { try await client.watchApprovals(key: key) { heard.yield($0) } }
             var received: Data?
             for await event in events {
                 if case .request(let id, let bytes) = event {
@@ -517,7 +521,7 @@
 
             // The one place is taken, also for another connection.
             let other = scratch.client()
-            await #expect(throws: HostClient.WatchFailure.elsewhere) { try await other.watchApprovals { _ in } }
+            await #expect(throws: HostClient.WatchFailure.elsewhere) { try await other.watchApprovals(key: key) { _ in } }
             #expect(try await other.offersApprovals())
             await other.disconnect()
 

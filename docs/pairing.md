@@ -136,25 +136,37 @@ The protocol, version 1, is in fleet's
 This is how the app uses it. All of it runs on the SSH connection that is already
 there, and only while the app is on the screen.
 
-1. `phone-access approver list --json` says who can approve. Status 2 or 127 is a
-   `phone-access` without the feature, and the app then shows nothing about it.
-2. If this device's key is on the list, `phone-access approvals watch --json` runs
-   until the app leaves the screen, the user turns it off or the connection ends.
-   After 40 seconds without a line the app takes it for dead and starts it again.
-3. If the key is not on the list, the app does not keep the Mac's one place for a
-   listener, because it could only stand in the way. It runs the same command with
-   an input that ends at once, only to learn whether the Mac asks phones at all.
-4. The answer goes to `phone-access approvals respond` on its input. It is sent
-   once and never again by itself.
+1. `phone-access approver list --json` says who can approve.
+2. `phone-access approvals watch --json --key=SHA256:...`, with the fingerprint of
+   this device's key for approving, runs until the app leaves the screen, the user
+   turns it off or the connection ends. After 40 seconds without a line the app
+   takes it for dead and starts it again. A device that has no such key yet leaves
+   `--key` out and ends the input at once, only to learn whether the Mac asks
+   phones at all.
+3. The answer goes to `phone-access approvals respond` on its input. It is sent
+   once and never again by itself. Status 0 means that the answer is in place, not
+   that `sudo` took it, and the app says no more than that.
+
+A watch that ends by itself is told by its status, never by its words:
+
+| Status | What the app does |
+| --- | --- |
+| 2, 127 | There is no such command: shows nothing about approving |
+| 3 | Turned off at the Mac: says how to turn it on, and tries again each minute. Shows nothing if that Mac never asked this device |
+| 4 | Another device listens: says so and tries again every 20 seconds |
+| 5 | The key is not enrolled: shows the steps to enroll it |
+| other | Shows what the Mac said, and tries again more and more slowly |
 
 Rules where the protocol leaves room:
 
-- **Which Mac.** A signature counts on the Mac that made the request. So the name
-  in it must be, byte for byte, the one in the pairing link, or for a Mac typed in
-  by hand the name the user gave it. Where two saved Macs go by one name and do
-  not have exactly the same host keys, neither can be approved for. Pair a Mac by
-  its code rather than by hand: a Mac typed in under another name than its own
-  does not keep others from using that name.
+- **Which Mac.** The pinned host key tells Macs apart, never a name. But a
+  signature counts on the Mac that made the request, and a hostile one could pass
+  on a request of another. So the name in it must also be, byte for byte, the one
+  in the pairing link, or for a Mac typed in by hand the name the user gave it.
+  Where two saved Macs go by one name and do not have exactly the same host keys,
+  neither can be approved for. Pair a Mac by its code rather than by hand: a Mac
+  typed in under another name than its own does not keep others from using that
+  name.
 - **Time.** `expires` is compared with the Mac's clock, as its heartbeats tell it.
 - **Form.** The app accepts exactly the fields of version 1 in their order, each
   once, and none longer than three times what the module takes in, which is what

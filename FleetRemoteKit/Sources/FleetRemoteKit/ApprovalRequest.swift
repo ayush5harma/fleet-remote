@@ -200,7 +200,7 @@ public enum ApprovalWarning: Hashable, Sendable {
     case rootShell
     /// `sudo -e`: files are edited by the caller's editor, then written back.
     case editsFiles
-    /// The first word is not `sudo`, but this.
+    /// The first word is not `sudo`, but this, which its caller made up.
     case otherName(String)
     /// The command line itself sets these for the command.
     case assignments([String])
@@ -231,12 +231,13 @@ extension ApprovalRequest {
         return !arguments[index].utf8.contains(UInt8(ascii: "/"))
     }
 
-    /// The first word is `sudoedit` or any other name but `sudo`: whether it
-    /// runs a command or edits files, the request does not say.
-    public var hasOtherName: Bool { SudoCommandLine(arguments).otherName != nil }
-
-    /// Files are edited, and no command runs.
-    public var editsFiles: Bool { SudoCommandLine(arguments).edits }
+    /// The files that are edited, where that is what `sudo` does instead of
+    /// running a command. The Mac may have cut some.
+    public var editedFiles: [String]? {
+        let line = SudoCommandLine(arguments)
+        guard line.edits else { return nil }
+        return line.commandIndex.map { Array(arguments[$0...]) } ?? []
+    }
 
     public var warnings: [ApprovalWarning] {
         var found: [ApprovalWarning] = []

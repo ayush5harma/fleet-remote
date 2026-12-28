@@ -48,6 +48,8 @@ final class ApprovalTests: XCTestCase {
         try refusesOneOfAnotherMac()
         try saysThatOneExpired()
         try takesTheQuestionBack()
+        try saysThatAFileIsEdited()
+        try saysWhyItDoesNotListen()
 
         XCUIDevice.shared.press(.home)
         waitFor("the Mac hears that the app is away") { !self.isListening }
@@ -222,6 +224,57 @@ final class ApprovalTests: XCTestCase {
         try FileManager.default.removeItem(at: approve.appending(path: "requests/\(request.id).req"))
     }
 
+    private func saysThatAFileIsEdited() throws {
+        let request = try ask(["sudo", "-e", "/etc/hosts"], environment: [("EDITOR", "vim"), ("PATH", "/usr/bin:/bin")])
+        XCTAssertTrue(approveButton.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Edit this file as root?"].exists)
+        XCTAssertFalse(app.staticTexts["Run this as root?"].exists)
+        save("edit")
+        app.buttons["approval-deny"].waitAndTap()
+        XCTAssertEqual(try waitForAnswer(to: request)["decision"] as? String, "deny")
+        XCTAssertTrue(approveButton.waitForNonExistence(timeout: 5))
+    }
+
+    /// Turned off at the Mac, another device in its one place, the key gone.
+    private func saysWhyItDoesNotListen() throws {
+        let reason = app.descendants(matching: .any)["approval-refused-watch"].firstMatch
+        func says(_ words: String...) {
+            waitFor(words[0], seconds: 40) { reason.exists && words.allSatisfy(reason.label.contains) }
+        }
+        app.buttons["approvals-example-mac"].firstMatch.waitAndTap()
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(reason.exists)
+
+        let off = approve.appending(path: "off")
+        try Data().write(to: off)
+        leaveAndReturn()
+        says("not turned on for this Mac", "nix-switch")
+        save("turned-off")
+        try FileManager.default.removeItem(at: off)
+
+        XCUIDevice.shared.press(.home)
+        waitFor("the place is free") { !self.isListening }
+        let other = open(approve.appending(path: "lock").path, O_RDWR)
+        XCTAssertEqual(flock(other, LOCK_EX | LOCK_NB), 0)
+        app.activate()
+        says("Another device is listening", "Close Fleet Remote on the other device")
+        save("elsewhere")
+        close(other)
+        waitFor("it takes over by itself", seconds: 40) { self.isListening }
+        XCTAssertTrue(reason.waitForNonExistence(timeout: 5))
+
+        let list = approve.appending(path: "approvers.json")
+        let approvers = try Data(contentsOf: list)
+        try Data("[]".utf8).write(to: list, options: .atomic)
+        says("does not have this device's key", "Enroll it at the Mac")
+        XCTAssertFalse(isListening)
+        save("not-enrolled")
+        try approvers.write(to: list, options: .atomic)
+        waitFor("it notices that the key is back") { self.isListening }
+        app.buttons["Done"].firstMatch.waitAndTap()
+        XCTAssertTrue(app.buttons["Done"].firstMatch.waitForNonExistence(timeout: 5))
+    }
+
     private func saysThatOneExpired() throws {
         let request = try ask(["sudo", "/usr/bin/true"], lasting: 5)
         XCTAssertTrue(approveButton.waitForExistence(timeout: 4))
@@ -339,8 +392,8 @@ final class ApprovalTests: XCTestCase {
         app.activate()
     }
 
-    private func waitFor(_ what: String, _ condition: () -> Bool) {
-        for _ in 0..<80 where !condition() { pause(0.25) }
+    private func waitFor(_ what: String, seconds: Int = 20, _ condition: () -> Bool) {
+        for _ in 0..<(seconds * 4) where !condition() { pause(0.25) }
         XCTAssertTrue(condition(), what)
     }
 

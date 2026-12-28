@@ -56,18 +56,21 @@ def sessions():
 APPROVE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "approve")
 
 
-def die(text):
-    sys.exit("phone-access: " + text)
+def die(text, status=1):
+    print("phone-access: " + text, file=sys.stderr)
+    sys.exit(status)
 
 
-def watch():
+def watch(key):
     if os.path.exists(APPROVE + "/off"):
-        die("phone approval is not on for this Mac: sc.features.phoneApproval = true; then nix-switch")
+        die("phone approval is not on for this Mac: sc.features.phoneApproval = true; then nix-switch", 3)
+    if key and key not in [entry["fingerprint"] for entry in json.loads(approvers())]:
+        die("that key is not enrolled for approval on this Mac: at the Mac, sudo phone-access approver add NAME", 5)
     lock = open(APPROVE + "/lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        die("another 'approvals watch' is already listening for this user")
+        die("another 'approvals watch' is already listening for this user", 4)
     # For the tests: the Mac takes a phone for present while this is there.
     marker = APPROVE + "/listening"
     open(marker, "w").close()
@@ -103,17 +106,17 @@ def respond():
 
 def approvers():
     path = APPROVE + "/approvers.json"
-    print(open(path).read().strip() if os.path.exists(path) else "[]")
+    return open(path).read().strip() if os.path.exists(path) else "[]"
 
 
 if sys.argv[1:] == ["sessions", "--json"]:
     sessions()
-elif sys.argv[1:] == ["approvals", "watch", "--json"] and os.path.isdir(APPROVE):
-    watch()
+elif re.fullmatch(r"approvals watch --json( --key=SHA256:[A-Za-z0-9+/]{43})?", " ".join(sys.argv[1:])) and os.path.isdir(APPROVE):
+    watch(sys.argv[4][len("--key="):] if len(sys.argv) > 4 else None)
 elif sys.argv[1:] == ["approvals", "respond"] and os.path.isdir(APPROVE):
     respond()
 elif sys.argv[1:] == ["approver", "list", "--json"] and os.path.isdir(APPROVE):
-    approvers()
+    print(approvers())
 elif len(sys.argv) == 3 and sys.argv[1] == "attach":
     os.execvp("tmux", TMUX + ["attach-session", "-t", sys.argv[2]])
 else:

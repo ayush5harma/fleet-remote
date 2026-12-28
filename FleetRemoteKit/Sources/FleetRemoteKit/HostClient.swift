@@ -129,19 +129,35 @@ public actor HostClient {
     // MARK: Approving sudo
 
     public enum WatchFailure: Error, Hashable, Sendable, LocalizedError {
-        /// This host does not ask phones, or knows nothing of it.
+        /// This host knows nothing of asking phones.
         case notOffered
+        /// It does, and its owner has not turned it on.
+        case turnedOff
         /// Another device has the one place there is.
         case elsewhere
+        /// The host does not have this device's key.
+        case notEnrolled
         case ended(String)
         case unreadable(String)
 
         public var errorDescription: String? {
             switch self {
-            case .notOffered: "This Mac does not ask phones about sudo."
-            case .elsewhere: "Another device is listening to this Mac. It takes one at a time."
+            case .notOffered: "This Mac cannot ask phones about sudo."
+            case .turnedOff: "Phone approval is not turned on for this Mac."
+            case .elsewhere: "Another device is listening to this Mac, which takes one at a time."
+            case .notEnrolled: "This Mac does not have this device's key for approving."
             case .ended(let detail): detail.isEmpty ? "The Mac stopped sending requests." : "The Mac stopped sending requests: \(detail)"
             case .unreadable(let reason): "The app does not understand this Mac: \(reason). Update the app or fleet."
+            }
+        }
+
+        public var recoverySuggestion: String? {
+            switch self {
+            case .turnedOff: "At the Mac, set sc.features.phoneApproval = true in its fleet configuration and run nix-switch."
+            case .elsewhere:
+                "Close Fleet Remote on the other device, or turn off Listen for Requests for this Mac there. This device then takes over by itself."
+            case .notEnrolled: "Enroll it at the Mac with the steps on this page."
+            case .notOffered, .ended, .unreadable: nil
             }
         }
     }
@@ -170,14 +186,15 @@ public actor HostClient {
         }
     }
 
-    /// Whether `sudo` on this host asks phones at all. There is no command that
-    /// only tells, so this is a watch whose input ends at once: it holds the
-    /// one place to listen for less than a second.
+    /// Whether `sudo` on this host asks phones at all, for a device that has no
+    /// key yet. There is no command that only tells, so this is a watch whose
+    /// input ends at once: it holds the one place to listen for less than a
+    /// second.
     public func offersApprovals() async throws -> Bool {
         guard !lacksPhoneAccess else { return false }
         let limit = commandTimeout
         let result = try await withConnection { connection in
-            try await withTimeout(limit) { try await connection.run(HostContract.watchApprovals, input: []) }
+            try await withTimeout(limit) { try await connection.run(HostContract.watchApprovals(), input: []) }
         }
         if result.status == 0 { return true }
         switch HostContract.watchEnd(status: result.status, errorText: result.errorText) {
@@ -188,14 +205,15 @@ public actor HostClient {
     }
 
     /// Listens for requests until it is cancelled or fails; it never returns
-    /// otherwise. The Mac takes this device for present for as long.
+    /// otherwise. The Mac takes this device for present for as long, and turns
+    /// one away whose `key` it does not have.
     public func watchApprovals(
-        silence: Duration = .seconds(40), _ receive: @escaping @Sendable (ApprovalEvent) async -> Void
+        key: HostKeyFingerprint, silence: Duration = .seconds(40), _ receive: @escaping @Sendable (ApprovalEvent) async -> Void
     ) async throws {
         guard !lacksPhoneAccess else { throw WatchFailure.notOffered }
         let limit = commandTimeout
         let watch = try await withConnection { connection in
-            try await withTimeout(limit) { try await connection.start(HostContract.watchApprovals) }
+            try await withTimeout(limit) { try await connection.start(HostContract.watchApprovals(key: key)) }
         }
         do {
             try await withThrowingTaskGroup(of: Void.self) { group in
