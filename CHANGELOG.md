@@ -19,8 +19,10 @@ before a paste work as before.
   device's key.
 - A new pane that needs you is felt, not only seen.
 - Keyboard shortcuts for panes, refresh, adding and options; hover on iPad.
-- Taller keys, pane bar and send button, and lists that hold at accessibility
-  text sizes.
+- Keys of 44 points, the most used first. While quick replies show they fold
+  behind one button, and your choice is kept.
+- Taller pane bar and send button, and lists that hold at accessibility text
+  sizes.
 - iPad: the terminal is no longer empty after a narrow window was made wide
   while a session was open, and the Keyboard button still closes the keyboard
   there.

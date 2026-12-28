@@ -48,13 +48,15 @@ final class WalkthroughTests: XCTestCase {
         save("sessions")
         pane.tap()
 
-        let escape = app.buttons["key-Escape"]
+        // The pane waits, so esc is among the quick replies and nowhere else.
+        let escape = app.buttons["reply-esc"]
         XCTAssertTrue(escape.waitForExistence(timeout: 10))
         waitUntilEnabled(escape)
         pause(1)
         save("terminal")
         try movesBetweenPanes()
         try widensANarrowWindow()
+        foldsTheKeysWhileItNeedsYou()
 
         // An agent's pane opens with the message field.
         let composer = app.textViews["composer"]
@@ -104,6 +106,27 @@ final class WalkthroughTests: XCTestCase {
         try pasteAsksFirst()
         aLinkPosingAsASavedMacIsStopped()
         saveAppSwitcher()
+    }
+
+    /// Beside the quick replies the keys are one tap away, without a second
+    /// esc, and the choice is remembered.
+    private func foldsTheKeysWhileItNeedsYou() {
+        let toggle = app.buttons["keys-toggle"]
+        let up = app.buttons["key-Up"]
+        XCTAssertFalse(up.exists, "the keys start folded")
+        toggle.tap()
+        XCTAssertTrue(up.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["key-Escape"].exists, "one esc")
+        save("keys")
+        app.buttons["Next Pane"].tap()
+        XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["key-Escape"].exists, "esc is back among the keys")
+        app.buttons["Previous Pane"].tap()
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertTrue(up.exists, "still out")
+        toggle.tap()
+        XCTAssertTrue(up.waitForNonExistence(timeout: 5))
+        pause(1)
     }
 
     /// Reading puts the controls away, by a key that works with the menu

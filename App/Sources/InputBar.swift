@@ -10,8 +10,15 @@ struct InputBar: View {
     let controller: TerminalController
     @Binding var isHidden: Bool
     @State private var keyboardIsUp = false
+    /// The owner's choice to have the keys out while the quick replies show.
+    @AppStorage("keysWithQuickReplies") private var keysWithReplies = false
 
     private var needsYou: Bool { controller.shownPane?.state == .needsYou }
+
+    /// Four rows would take over a third of a phone, so an answer's row folds
+    /// the keys behind a button in the message row. Without that row the keys
+    /// are how one types, and they stay.
+    private var folds: Bool { needsYou && controller.inputMode == .composer }
 
     var body: some View {
         Group {
@@ -39,8 +46,10 @@ struct InputBar: View {
                     PaneBar(controller: controller, window: window)
                 }
                 if needsYou { QuickReplies(controller: controller) }
-                KeyRow(controller: controller)
-                if controller.inputMode == .composer { ComposerRow(controller: controller) }
+                if !folds || keysWithReplies { KeyRow(controller: controller, repliesShow: needsYou) }
+                if controller.inputMode == .composer {
+                    ComposerRow(controller: controller, keys: folds ? $keysWithReplies : nil)
+                }
             }
         }
         .buttonStyle(.plain)
@@ -128,9 +137,11 @@ private struct QuickReplies: View {
 
 private struct KeyRow: View {
     let controller: TerminalController
-    /// As wide as a letter on the keyboard below, so that all but the paste
-    /// button fit on a phone.
-    @ScaledMetric(relativeTo: .callout) private var keyWidth = 31
+    /// The quick replies have esc then.
+    let repliesShow: Bool
+    /// A full touch target each. What does not fit is a swipe away, so the
+    /// most used come first.
+    @ScaledMetric(relativeTo: .callout) private var keyWidth = 44
     @State private var hasMore = false
 
     var body: some View {
@@ -157,14 +168,14 @@ private struct KeyRow: View {
                         HStack(spacing: 0) {
                             Rectangle()
                             LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                                .frame(width: hasMore ? 28 : 0)
+                                .frame(width: hasMore ? 24 : 0)
                         }
                     }
             }
             .disabled(controller.phase != .live)
         }
         .font(.callout.weight(.medium))
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 2)
         .clipShape(.capsule)
         .glassEffect(.regular, in: .capsule)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -172,7 +183,7 @@ private struct KeyRow: View {
 
     private var keys: some View {
         HStack(spacing: 0) {
-            key("esc", "Escape", .escape)
+            if !repliesShow { key("esc", "Escape", .escape) }
             key("⇧tab", "Shift Tab", .shiftTab)
             key("^C", "Control C", .interrupt)
             arrow("arrow.left", "Left") { $0.sendKeyLeft() }
@@ -237,6 +248,8 @@ private struct KeyRow: View {
 private struct ComposerRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var controller: TerminalController
+    /// Given when the keys are folded away unless asked for.
+    let keys: Binding<Bool>?
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
@@ -256,6 +269,7 @@ private struct ComposerRow: View {
                     }
                 }
                 .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            if let keys { keysButton(keys) }
             Button {
                 controller.sendDraft()
             } label: {
@@ -270,6 +284,22 @@ private struct ComposerRow: View {
             .accessibilityHint("Types the message into the pane, then presses Return")
             .accessibilityIdentifier("composer-send")
         }
+    }
+
+    private func keysButton(_ shown: Binding<Bool>) -> some View {
+        Button {
+            shown.wrappedValue.toggle()
+        } label: {
+            Image(systemName: "arrowkeys").font(.body.weight(.medium)).frame(width: 48, height: 48)
+                .contentShape(.circle).hoverEffect(.highlight)
+        }
+        .foregroundStyle(shown.wrappedValue ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .glassEffect(
+            shown.wrappedValue ? .regular.tint(Color(.accentFill)).interactive() : .regular.interactive(), in: .circle
+        )
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .accessibilityLabel(shown.wrappedValue ? "Hide Keys" : "Show Keys")
+        .accessibilityIdentifier("keys-toggle")
     }
 
     private var canSend: Bool {
