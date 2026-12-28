@@ -133,10 +133,15 @@ public actor HostClient {
         case notOffered
         /// It does, and its owner has not turned it on.
         case turnedOff
-        /// Another device has the one place there is.
+        /// Something else has the one place there is.
         case elsewhere
         /// The host does not have this device's key.
         case notEnrolled
+        /// The first from a host that did ask phones, and the last from one that
+        /// did have the key. A program there can say either, to make its owner
+        /// enroll again.
+        case noLongerOffered
+        case keyGone
         case ended(String)
         case unreadable(String)
 
@@ -144,8 +149,10 @@ public actor HostClient {
             switch self {
             case .notOffered: "This Mac cannot ask phones about sudo."
             case .turnedOff: "Phone approval is not turned on for this Mac."
-            case .elsewhere: "Another device is listening to this Mac, which takes one at a time."
+            case .elsewhere: "Another device, or a program on the Mac, is listening. The Mac takes one at a time."
             case .notEnrolled: "This Mac does not have this device's key for approving."
+            case .noLongerOffered: "This Mac asked phones about sudo before, and now does not answer as one that does."
+            case .keyGone: "This Mac had this device's key and now says that it does not."
             case .ended(let detail): detail.isEmpty ? "The Mac stopped sending requests." : "The Mac stopped sending requests: \(detail)"
             case .unreadable(let reason): "The app does not understand this Mac: \(reason). Update the app or fleet."
             }
@@ -155,8 +162,12 @@ public actor HostClient {
             switch self {
             case .turnedOff: "At the Mac, set sc.features.phoneApproval = true in its fleet configuration and run nix-switch."
             case .elsewhere:
-                "Close Fleet Remote on the other device, or turn off Listen for Requests for this Mac there. This device then takes over by itself."
+                "Close Fleet Remote on the other device, or turn off Listen for Requests for this Mac there. This device then takes over by itself. If you have no other device, find out what runs phone-access approvals watch on the Mac."
             case .notEnrolled: "Enroll it at the Mac with the steps on this page."
+            case .noLongerOffered:
+                "Look at the Mac before you approve or enroll anything: fleet may have been removed there, or its phone-access replaced. If you turned this off yourself, turn off Listen for Requests here too."
+            case .keyGone:
+                "If you did not remove it, do not enroll it again yet. At the Mac, in a root shell (sudo -i), run \(HostContract.lookAtApprovers). If the key is still there, something on the Mac is not telling this app the truth."
             case .notOffered, .ended, .unreadable: nil
             }
         }

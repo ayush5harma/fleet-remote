@@ -11,6 +11,8 @@ struct ApprovalsView: View {
     @State private var problem: String?
     @State private var askingToReplace = false
     @State private var isChecking = false
+    /// Asked for on a Mac that had the key and says that it does not.
+    @State private var enrollsAgain = false
 
     private var name: String { host.host.name }
 
@@ -21,7 +23,12 @@ struct ApprovalsView: View {
                 switch center.key {
                 case .success(let key?):
                     keySection(key)
-                    if !isEnrolled { enrollment(key) }
+                    if entry == nil, center.listening[host.id] == .doubtful(.keyGone), !enrollsAgain {
+                        lookFirst
+                    } else {
+                        if entry == nil { enrollment(key) }
+                        if !isCompared { comparison(key) }
+                    }
                 case .success(nil): noKey
                 case .failure(let error): Section { Trouble(text: error.localizedDescription); replaceButton }
                 }
@@ -46,7 +53,9 @@ struct ApprovalsView: View {
         }
     }
 
-    private var isEnrolled: Bool { center.approvers[host.id]?.contains(where: center.isThisDevice) == true }
+    /// This device's key in the Mac's list, which is only what the Mac says.
+    private var entry: Approver? { center.approvers[host.id]?.first(where: center.isThisDevice) }
+    private var isCompared: Bool { entry != nil && center.isCompared(on: host.id) }
 
     // MARK: Listening
 
@@ -83,7 +92,8 @@ struct ApprovalsView: View {
         case .turnedOff: "Turned off at the Mac"
         case .noKey: "Needs a key"
         case .notEnrolled: "Not enrolled"
-        case .elsewhere: "Another device is listening"
+        case .elsewhere: "Something else is listening"
+        case .doubtful: "Look at the Mac first"
         case .failed(let text): text
         case .starting: "Connecting"
         case nil, .unknown, .notOffered: "Not available"
@@ -96,6 +106,7 @@ struct ApprovalsView: View {
         case .turnedOff: .turnedOff
         case .elsewhere: .elsewhere
         case .notEnrolled: .notEnrolled
+        case .doubtful(let failure): failure
         default: nil
         }
     }
@@ -141,8 +152,13 @@ struct ApprovalsView: View {
                 Text("Fingerprint").font(.subheadline).foregroundStyle(.secondary)
                 CodeText(text: key.fingerprint.description).accessibilityIdentifier("approval-fingerprint")
             }
-            if isEnrolled {
-                Label("This Mac has it", systemImage: "checkmark.shield").foregroundStyle(.tint)
+            if isCompared {
+                Label("This Mac has it, and you compared it", systemImage: "checkmark.shield").foregroundStyle(.tint)
+                    .accessibilityIdentifier("approval-key-there")
+            } else if entry != nil {
+                Label("The Mac says it has it. Compare it below.", systemImage: "questionmark.circle")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("approval-key-there")
             }
             if let problem { Trouble(text: problem) }
             if !key.biometryLooksChanged { replaceButton }
@@ -171,6 +187,20 @@ struct ApprovalsView: View {
 
     // MARK: Enrolling it
 
+    /// A program on the Mac that says the key is gone would like to have its
+    /// owner type a password and enroll something.
+    private var lookFirst: some View {
+        Section {
+            CodeText(text: HostContract.lookAtApprovers)
+            Button("It Is Gone, Enroll Again", systemImage: "key") { enrollsAgain = true }
+                .accessibilityIdentifier("approval-enroll-again")
+        } header: {
+            Text("Look at the Mac first")
+        } footer: {
+            Text("Run it in a new Terminal window after `sudo -i`. This device's key is there under the name you gave it, such as my-phone.pub.")
+        }
+    }
+
     /// The Mac refuses a name that is taken, which this device's old key has
     /// after Face ID changed.
     private var deviceName: String {
@@ -189,9 +219,9 @@ struct ApprovalsView: View {
             Text("Enroll it on \(Text(verbatim: name))")
         }
         Section {
-            Step(number: 2, text: "At the Mac, open a second Terminal window for step 4, run `sudo -s` in it and leave it.")
+            Step(number: 2, text: "At the Mac, open a second Terminal window for step 4, run `sudo -i` in it and leave it.")
             Step(number: 3, text: "In a new window of Terminal, iTerm or Ghostty, outside tmux, run this. It shows the start of the fingerprint and asks for these last \(ApprovalKey.typedCharacters) characters. Type them from here, not from the Mac.")
-            CodeText(text: "sudo ~/.local/bin/phone-access approver add \(deviceName) --clipboard")
+            CodeText(text: "\(HostContract.approverCommand) add \(deviceName) --clipboard")
             Text(verbatim: key.typedPart)
                 .font(.title2.monospaced().bold())
                 .minimumScaleFactor(0.5)
@@ -201,12 +231,31 @@ struct ApprovalsView: View {
                 .accessibilityLabel(Text(verbatim: key.typedPart.map(String.init).joined(separator: " ")))
                 .accessibilityIdentifier("approval-typed")
         }
+    }
+
+    /// Stays until the user says that it is done: the list that would tell the
+    /// app comes from the account that a hostile program there runs in too.
+    @ViewBuilder
+    private func comparison(_ key: ApprovalKey) -> some View {
+        let name = entry?.name ?? deviceName
         Section {
-            Step(number: 4, text: "In the window from step 2, run this and compare all of the fingerprint with the one below. If anything differs, remove that file there: it is somebody else's key.")
-            CodeText(text: "ssh-keygen -lf /var/db/fleet-approve/approvers/\(deviceName).pub")
-            CodeText(text: key.fingerprint.description)
+            if entry?.hasPlainName == false {
+                Text("The Mac lists this device's key under a name that fleet does not give. Look at the Mac before you approve anything.")
+                    .font(.subheadline)
+            } else {
+                Step(number: 4, text: "In the window from step 2, run this and compare all of the fingerprint with the one below. If anything differs, remove that file there: it is somebody else's key.")
+                CodeText(text: "ssh-keygen -lf /var/db/fleet-approve/approvers/\(name).pub")
+                CodeText(text: key.fingerprint.description)
+                if entry != nil {
+                    Button("I Compared It", systemImage: "checkmark") { center.setCompared(on: host.id) }
+                        .accessibilityIdentifier("approval-compared")
+                }
+            }
         } footer: {
-            Text("This page notices when the Mac has the key.")
+            Text(
+                entry == nil
+                    ? "This page notices when the Mac says that it has the key. Then compare it."
+                    : "The app cannot do this for you. What it hears from the Mac could come from a program there that enrolled a key of its own.")
         }
     }
 
@@ -241,7 +290,12 @@ struct ApprovalsView: View {
                 Text("Can approve on \(Text(verbatim: name))")
             } footer: {
                 if list.contains(where: { !center.isThisDevice($0) }) {
-                    Text("Each of these keys can approve sudo there. If you do not know one, remove it at the Mac: `sudo ~/.local/bin/phone-access approver remove NAME`")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Each of these keys can approve sudo there. If you do not know one, remove it at the Mac:")
+                        CodeText(text: "\(HostContract.approverCommand) remove NAME")
+                        Text("The Mac's own list of them:")
+                        CodeText(text: "\(HostContract.approverCommand) list")
+                    }
                 }
             }
         }
@@ -252,7 +306,11 @@ struct ApprovalsView: View {
         Text(verbatim: VisibleText(approver.name).flat).font(.headline)
         Spacer(minLength: 8)
         if isMine {
-            Label("This device", systemImage: "checkmark").font(.subheadline).foregroundStyle(.tint)
+            if isCompared {
+                Label("This device", systemImage: "checkmark").font(.subheadline).foregroundStyle(.tint)
+            } else {
+                Text("This device, not compared yet").font(.subheadline).foregroundStyle(.secondary)
+            }
         } else {
             Label("Not this device", systemImage: "exclamationmark.triangle.fill")
                 .font(.subheadline)
@@ -301,6 +359,7 @@ struct ApprovalsButton: View {
         switch model.approvals.listening[host.id] {
         case .listening, .starting: "lock.shield.fill"
         case .off, .turnedOff: "lock.slash"
+        case .doubtful: "exclamationmark.shield"
         default: "lock.shield"
         }
     }

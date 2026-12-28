@@ -46,16 +46,23 @@ guaranteed response time.
   chosen by whoever ran `sudo`, which may be a program that wants to be mistaken
   for you. The app reads it strictly and refuses what it does not fully know. It
   shows all of it as plain text, names characters that hide or reorder others,
-  warns about what is missing, and enables Approve only after a second and after
-  you have reached the end. Which Mac asks is decided by its pinned host key; a
-  request that names another one, as one passed on from there would, cannot be
-  approved. `sudo -e` is shown as editing files: you see which, not what the
+  warns about what is missing and about shells, whose input it cannot show, and
+  enables Approve only after a second and after you have reached the end. A
+  request with more than 200 characters that would not show is refused. Which Mac
+  asks is decided by its pinned host key; a request that names another one, as one
+  passed on from there would, cannot be approved. `sudo -e` is shown as editing files: you see which, not what the
   caller's editor changes in them. Under another name than its own, such as
   through a link called `sudoedit`, `sudo` can edit files without its command
   line saying so, and fleet asks no phone then.
   What is shown is the command, not the file that will run: read fleet's
   [phone approval](https://github.com/ayush5harma/fleet/blob/main/docs/phone-approval.md)
   before you rely on it.
+- **What the Mac says about keys.** The app hears from your account on the Mac
+  which keys can approve and why it may not listen, so a program that runs there
+  as you can make either up. The app therefore asks you to compare the enrolled
+  key in a root shell and shows it as in place only after you said that you did.
+  When a Mac that had the key says that it does not, or stops answering, the app
+  says so and has you look there first, before anything is enrolled again.
 - **The app switcher.** iOS keeps a picture of the app when it leaves the screen.
   The terminal is covered first, unless you turn that off in Terminal Options.
   Lists of Macs and sessions, with their names and titles, are not covered.

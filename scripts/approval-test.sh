@@ -6,6 +6,10 @@
 #   scripts/approval-test.sh SIMULATOR_UDID [SCREENSHOT_DIR] [light|dark] [TEXT_SIZE]
 #
 # TEXT_SIZE is a name such as UICTContentSizeCategoryAccessibilityL.
+#
+# With FLEET_CHECKOUT, the path of a checkout of fleet, the approvals are fleet's
+# own code on a scratch folder instead (scripts/fleet-mac), and the test is
+# FleetApprovalTests.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 device=${1:?a simulator UDID, see: xcrun simctl list devices available}
@@ -15,7 +19,9 @@ shots=$(cd "$shots" && pwd)
 
 export FLEET_REMOTE_TEST_SOCKET=fleetremote-approvals
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/fleetremote-approvals.XXXXXX")
+mac=
 finish() {
+  [ -z "$mac" ] || { kill "$mac" 2>/dev/null && wait "$mac" || true; }
   scripts/scratch-host.sh stop "$scratch" || true
   rm -rf "$scratch"
   xcrun simctl shutdown "$device" 2>/dev/null || true
@@ -29,6 +35,17 @@ tm set-option -g allow-rename off
 tm select-pane -t scratch -T "Approve the release plan?"
 tm set-option -p -t scratch @fleet_state needs-you
 
+tests=ApprovalTests
+if [ -n "${FLEET_CHECKOUT:-}" ]; then
+  tests=FleetApprovalTests
+  scripts/fleet-mac "$FLEET_CHECKOUT" "$scratch" >build/fleet-mac.log 2>&1 &
+  mac=$!
+  while [ ! -e "$scratch/ready" ]; do
+    kill -0 "$mac" 2>/dev/null || { cat build/fleet-mac.log; exit 1; }
+    sleep 0.2
+  done
+fi
+
 [ -d FleetRemote.xcodeproj ] || scripts/generate-project.sh
 xcrun simctl boot "$device" 2>/dev/null || true
 xcrun simctl bootstatus "$device" >/dev/null
@@ -40,11 +57,11 @@ xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --
 
 [ -z "${4:-}" ] || export TEST_RUNNER_TEXT_SIZE=$4
 status=0
-TEST_RUNNER_APPROVALS=1 TEST_RUNNER_SCRATCH_DIR=$scratch TEST_RUNNER_SHOTS_DIR=$shots \
+TEST_RUNNER_APPROVALS=$tests TEST_RUNNER_SCRATCH_DIR=$scratch TEST_RUNNER_SHOTS_DIR=$shots \
   TEST_RUNNER_SCRATCH_PORT=$(value port) TEST_RUNNER_SCRATCH_USER=$(value user) \
   TEST_RUNNER_SCRATCH_FINGERPRINT=$(value fingerprint) \
   xcodebuild test -project FleetRemote.xcodeproj -scheme FleetRemote -destination "platform=iOS Simulator,id=$device" \
-  -only-testing:FleetRemoteUITests/ApprovalTests \
+  -only-testing:"FleetRemoteUITests/$tests" \
   -derivedDataPath build/dd -skipPackagePluginValidation ARCHS=arm64 >build/approval-test.log 2>&1 || status=$?
 grep -E "error:|Test Case .*(passed|failed|skipped)|\*\* TEST" build/approval-test.log | sort -u || true
 # xcodebuild calls a run without tests a success, such as one with a project

@@ -151,10 +151,10 @@ A watch that ends by itself is told by its status, never by its words:
 
 | Status | What the app does |
 | --- | --- |
-| 2, 127 | There is no such command: shows nothing about approving |
+| 2, 127 | There is no such command: shows nothing about approving. On a Mac that had this device's key it says so, and tries again each minute |
 | 3 | Turned off at the Mac: says how to turn it on, and tries again each minute. Shows nothing if that Mac never asked this device |
-| 4 | Another device listens: says so and tries again every 20 seconds |
-| 5 | The key is not enrolled: shows the steps to enroll it |
+| 4 | Another device, or a program on the Mac, listens: says so and tries again every 20 seconds |
+| 5 | The key is not enrolled: shows the steps to enroll it. On a Mac that had it, it first has the user look at `/var/db/fleet-approve/approvers` in a root shell |
 | other | Shows what the Mac said, and tries again more and more slowly |
 
 Rules where the protocol leaves room:
@@ -172,6 +172,12 @@ Rules where the protocol leaves room:
   once, and none longer than three times what the module takes in, which is what
   bytes that are no text can grow to. Anything else is refused, and can only be
   denied.
+- **Hidden characters.** A request with more than 200 of them, counted over all
+  of its text, is refused. Each is drawn as its name, and among thousands of names
+  nobody finds the words between them.
+- **The enrolled key.** `approver list` names it, but runs as the user, whose
+  other programs could answer in its place. The app calls the key enrolled only
+  once the user says that they compared it.
 - **Cut requests.** Where `truncated` is set, an empty value is shown as "empty or
   cut", because the module sends what it has no room for as empty.
 - **More than eight** waiting requests of one Mac are not shown; its module allows
@@ -184,6 +190,9 @@ give its path:
 cc test/phone-approval/harness.m -o harness -framework Security -framework CoreFoundation -lpam   # in fleet
 FLEET_APPROVE_HARNESS=/path/to/harness swift test --package-path FleetRemoteKit
 ```
+
+To run the whole of it in the simulator against that code and fleet's real
+`phone-access approvals`, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Hosts without phone-access
 

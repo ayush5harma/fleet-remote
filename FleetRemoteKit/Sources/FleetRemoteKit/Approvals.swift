@@ -37,6 +37,10 @@ public struct Approver: Hashable, Sendable, Identifiable {
     public let added: Date?
     public var id: String { name }
 
+    /// A name that fleet gives. The Mac says it, and the app puts it into a
+    /// command that its user types in a root shell.
+    public var hasPlainName: Bool { name.wholeMatch(of: /[a-z0-9][a-z0-9-]{0,40}/) != nil }
+
     /// Room for a few hundred. A person looks through this list.
     private static let longestList = 65_536
 

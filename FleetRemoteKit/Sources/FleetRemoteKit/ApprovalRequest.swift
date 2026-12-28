@@ -5,6 +5,7 @@ import Foundation
 public enum ApprovalRefusal: Error, Hashable, Sendable, LocalizedError {
     case malformed(String)
     case newerVersion(Int64)
+    case tooMuchHidden(Int)
     case wrongID
     case otherService(String)
     /// The name in the request, and the one this host is known by, if any.
@@ -15,6 +16,8 @@ public enum ApprovalRefusal: Error, Hashable, Sendable, LocalizedError {
         case .malformed(let reason): "The request could not be read: \(reason)."
         case .newerVersion(let version):
             "The request uses format \(version), which this version of the app does not know. Update the app."
+        case .tooMuchHidden(let count):
+            "The request holds \(count) characters that would not show, such as control codes. No plain command has that many, and among them the rest is easily missed."
         case .wrongID: "The request is not the one the Mac announced."
         case .otherService(let service):
             "The request is for “\(VisibleText(service).flat.prefix(40))”. This app approves only sudo."
@@ -45,6 +48,9 @@ public struct ApprovalRequest: Hashable, Sendable, Identifiable {
     /// this app busy.
     private static let longest = ["host": 768, "user": 768, "service": 64, "tty": 192, "cwd": 3072, "pane": 48, "parent": 192]
     private static let longestText = 3 * 4096
+    /// Each is named in the text and takes the room of eight. A command with a
+    /// few from a pasted name is still read; one that is mostly these is not.
+    static let mostHidden = 200
     private static let variables = ["HOME", "EDITOR", "VISUAL", "SUDO_EDITOR", "PATH"]
 
     public let bytes: Data
@@ -129,7 +135,12 @@ public struct ApprovalRequest: Hashable, Sendable, Identifiable {
         (pane, parent) = (try text("pane"), try text("parent"))
         guard pane.isEmpty || pane.wholeMatch(of: /%[0-9]+/) != nil else { throw .malformed("its “pane” is not one") }
         self.bytes = bytes
+        let hidden = texts.reduce(0) { $0 + VisibleText($1).hiddenCount }
+        guard hidden <= Self.mostHidden else { throw .tooMuchHidden(hidden) }
     }
+
+    /// Everything in it that its caller could write.
+    private var texts: [String] { arguments + environment.map(\.value) + [folder, parent, terminal, user, host] }
 
     /// Whether the request is the one announced, from the Mac that it came
     /// over, for `sudo`. A signature counts on whichever Mac made the request,
@@ -197,6 +208,8 @@ public enum ApprovalWarning: Hashable, Sendable {
     case hiddenVariables(option: String)
     /// `sudo` has options in this command that the app does not know.
     case unknownOption(String)
+    /// One is opened, or named as the command: then what it runs is typed
+    /// later, or stands in a file or in words that no one reads here.
     case rootShell
     /// `sudo -e`: files are edited by the caller's editor, then written back.
     case editsFiles
@@ -239,6 +252,16 @@ extension ApprovalRequest {
         return line.commandIndex.map { Array(arguments[$0...]) } ?? []
     }
 
+    private static let shells: Set = ["sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "tcsh", "su"]
+
+    private var isShell: Bool {
+        let line = SudoCommandLine(arguments)
+        guard let index = line.commandIndex, !line.edits else { return false }
+        // Without regard to case, as the Mac's file system finds them.
+        let name = arguments[index].utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false).last ?? [][...]
+        return Self.shells.contains(String(decoding: name, as: UTF8.self).lowercased())
+    }
+
     public var warnings: [ApprovalWarning] {
         var found: [ApprovalWarning] = []
         if isTruncated { found.append(.truncated) }
@@ -247,12 +270,12 @@ extension ApprovalRequest {
         if let option = line.unknown { found.append(.unknownOption(option)) }
         if let name = line.otherName { found.append(.otherName(name)) }
         if line.edits { found.append(.editsFiles) }
-        if line.opensShell { found.append(.rootShell) }
+        if line.opensShell || isShell { found.append(.rootShell) }
         if !line.assigned.isEmpty { found.append(.assignments(line.assigned)) }
         var hidden: [Unicode.Scalar] = []
         var unusual: [Unicode.Scalar] = []
         var seen: Set<Unicode.Scalar> = []
-        for text in arguments + environment.map(\.value) + [folder, parent, terminal, user, host] {
+        for text in texts {
             let visible = VisibleText(text)
             hidden += visible.hidden.filter { seen.insert($0).inserted }
             unusual += visible.unusual.filter { seen.insert($0).inserted }

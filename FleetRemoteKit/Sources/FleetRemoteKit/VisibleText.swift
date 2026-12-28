@@ -21,6 +21,8 @@ public struct VisibleText: Hashable, Sendable {
     public private(set) var runs: [Run] = []
     /// Named in place of being drawn. In order, each once.
     public private(set) var hidden: [Unicode.Scalar] = []
+    /// How many places they stand in.
+    public private(set) var hiddenCount = 0
     /// Drawn, but outside plain ASCII, where many characters look like others.
     public private(set) var unusual: [Unicode.Scalar] = []
 
@@ -43,6 +45,7 @@ public struct VisibleText: Hashable, Sendable {
                 mark = hides ? "\u{27E8}\(scalar.code)\u{27E9}" : nil
                 // An accent can be both, by where it stands.
                 if hides {
+                    hiddenCount += 1
                     if !hidden.contains(scalar) { hidden.append(scalar) }
                 } else if !scalar.isASCII, seen.insert(scalar).inserted {
                     unusual.append(scalar)

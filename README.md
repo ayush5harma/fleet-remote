@@ -65,13 +65,17 @@ A `sudo` in a session you cannot reach waits for a password that nobody types. O
 
 1. Open the Mac in the app and tap the shield. It is there only if the Mac asks phones, or did before.
 2. Tap **Make a Key for Approving**. This is a second key, only for this.
-3. Follow the steps on the screen: at the Mac you run one command, type the last 12 characters of the key's fingerprint as the phone shows them, and then compare all of it in another window.
+3. Copy the public key. At the Mac, open a second Terminal window, run `sudo -i` in it and leave it for step 5.
+4. In a new Terminal window outside tmux, run `/usr/bin/sudo /run/current-system/sw/bin/fleet-approver add my-phone --clipboard`. It asks for the last 12 characters of the key's fingerprint: type them as the phone shows them.
+5. In the window from step 3, run `ssh-keygen -lf /var/db/fleet-approve/approvers/my-phone.pub`, compare all of the fingerprint with the phone's, and tap **I Compared It**. Until then the app only says that the Mac claims to have the key, because a program there could have put its own in place.
+
+The same command lists the keys with `list` and removes one with `remove my-phone`.
 
 Good to know:
 
-- The app listens only while it is on the screen. A Mac asks one device at a time. If it does not let this one listen, the screen behind the shield says why and what to do: approval is turned off there, another device is listening, or this key is not enrolled.
+- The app listens only while it is on the screen. A Mac asks one device at a time. If it does not let this one listen, the screen behind the shield says why and what to do: approval is turned off there, something else is listening, or this key is not enrolled. If a Mac that had the key says that it is gone, look there in a root shell (`sudo -i`, then `ls /var/db/fleet-approve/approvers`) before you enroll it again.
 - `sudo -e` is shown as editing files, not as running a command. Under any other name than `sudo`, such as `sudoedit`, the Mac does not ask a phone at all.
-- Read before you approve. The app warns when the Mac cut the command, when variables are passed on that you cannot see, when the command line sets some itself, and when the text holds characters that hide or imitate others. **Approve** works only after you have scrolled to the end.
+- Read before you approve. The app warns when the Mac cut the command, when variables are passed on that you cannot see, when the command line sets some itself, when the command is a shell or `su`, and when the text holds characters that hide or imitate others. With more than 200 that hide, it refuses the request. **Approve** works only after you have scrolled to the end.
 - One approval is for one `sudo`. Only a Mac with fleet's `sudoRemembers` turned on also lets the next ones in that terminal through, for five minutes.
 - Adding or changing a face or finger on the device ends the key. The app says so; make a new one and enroll it again.
 - The screen behind the shield also turns listening off for that Mac and lists every key that can approve there. Remove any you do not know.

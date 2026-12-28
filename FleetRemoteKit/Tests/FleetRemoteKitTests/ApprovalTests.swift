@@ -91,6 +91,21 @@ private func request(_ arguments: [String]) throws -> ApprovalRequest {
         }
     }
 
+    /// Named one by one they would fill many screens and hide the rest there.
+    @Test func refusesWhatIsMostlyHidden() throws {
+        let nothing = #"\u0000"#
+        func hiding(_ count: Int) throws -> ApprovalRequest {
+            try ApprovalRequest(bytes: plain(#""cwd":"/srv/project""#, #""cwd":"\#(String(repeating: nothing, count: count))""#))
+        }
+        #expect(try hiding(200).folder.count == 200)
+        #expect(throws: ApprovalRefusal.tooMuchHidden(201)) { try hiding(201) }
+        // Wherever they stand, and in all of it together.
+        #expect(throws: ApprovalRefusal.tooMuchHidden(202)) {
+            try request(["sudo", "true", String(repeating: "\u{202E}", count: 101), String(repeating: "\u{200B}", count: 101)])
+        }
+        #expect(ApprovalRefusal.tooMuchHidden(2500).localizedDescription.contains("2500 characters that would not show"))
+    }
+
     /// Two spellings of one request say the same and are not the same.
     @Test func neverSignsACopyOfItsOwn() throws {
         let other = try ApprovalRequest(bytes: plain("/usr/bin/true", #"\/usr\/bin\/\u0074rue"#))
@@ -291,13 +306,32 @@ extension ApprovalVectors.Vector {
         #expect(try request(["/usr/bin/sudo", "sed", "-e", "x"]).warnings == [.environment(["PATH"])])
     }
 
+    /// What one runs is typed into it, or stands in a file or a text of its own.
+    @Test(arguments: [
+        ["sudo", "sh"], ["sudo", "/bin/bash", "/tmp/x"], ["sudo", "-n", "zsh", "-c", "true"], ["sudo", "/opt/x/bin/fish"],
+        ["sudo", "dash"], ["sudo", "ksh"], ["sudo", "/bin/tcsh"], ["sudo", "csh"], ["sudo", "su", "-"], ["sudo", "/usr/bin/su", "dev"],
+        ["sudo", "A=b", "-u", "dev", "--", "sh"],
+        // The Mac's file system makes no difference between these.
+        ["sudo", "/bin/BASH"], ["sudo", "Su"],
+    ])
+    func seesAShell(arguments: [String]) throws {
+        #expect(try request(arguments).warnings.contains(.rootShell))
+    }
+
+    @Test(arguments: [
+        ["sudo", "/usr/bin/true", "sh"], ["sudo", "sh.txt"], ["sudo", "/bin/sh/true"], ["sudo", "sudo", "-V"], ["sudo", "-e", "sh"],
+        ["sudo", "ssh", "host"], ["sudo", ""],
+    ])
+    func seesNoShellWhereNoneIs(arguments: [String]) throws {
+        #expect(try request(arguments).warnings.contains(.rootShell) == false)
+    }
+
     @Test func saysTheRest() throws {
         let group = try request(["sudo", "-g", "staff", "true"])
         #expect((group.runsAs, group.runsInGroup) == ("dev", "staff"))
         #expect(try request(["sudo", "-i"]).warnings.contains(.rootShell))
         #expect(try request(["sudo", "--log", "x"]).warnings.contains(.rootShell) == false)
         #expect(try request(["sudo", "--shell"]).warnings.contains(.rootShell))
-        #expect(try request(["sudo", "-n", "sh", "-s"]).warnings.contains(.rootShell) == false)
         #expect(try request(["sudo", "--future", "x"]).warnings.contains(.unknownOption("--future")))
         #expect(try request(["sudo", "-u", "dev", "brew", "a/b"]).isLookedUp)
         #expect(try request(["sudo", "/usr/bin/true"]).isLookedUp == false)
@@ -326,6 +360,11 @@ extension ApprovalVectors.Vector {
         for scalar in ranges.joined().compactMap(Unicode.Scalar.init) {
             #expect(VisibleText(String(Character(scalar))).hidden == [scalar], "\(scalar.code)")
         }
+    }
+
+    @Test func countsWhatHides() {
+        #expect(VisibleText("a\u{0}b\u{0}\u{202E} ").hiddenCount == 3)
+        #expect(VisibleText("a b", marking: .all).hiddenCount == 0)
     }
 
     @Test func aSpaceInAnArgumentIsNoGapBetweenTwo() {
@@ -364,6 +403,9 @@ extension ApprovalVectors.Vector {
         #expect(list[0].fingerprint?.description == key && list[0].added != nil)
         #expect(list[1].fingerprint == nil && list[1].added == nil)
         #expect(try Approver.list(from: Data("[]\n".utf8)).isEmpty)
+        for (name, isPlain) in [("my-phone-2", true), ("x; rm", false), ("-x", false), ("Phone", false), ("", false), ("a\n", false)] {
+            #expect(Approver(name: name, fingerprint: nil, added: nil).hasPlainName == isPlain)
+        }
         for bad in ["", "{}", #"[{"name":"a"}]"#, #"[{"name":"a","fingerprint":"MD5:x","added":1}]"#, #"[{"name":"a","name":"b","fingerprint":null}]"#] {
             #expect(throws: ApprovalRefusal.self) { try Approver.list(from: Data(bad.utf8)) }
         }
@@ -571,8 +613,8 @@ extension ApprovalVectors.Vector {
             #expect(await end(status, "") as? HostClient.WatchFailure == failure)
         }
         #expect(await end(1, Self.busy) as? HostClient.WatchFailure == .ended("another 'approvals watch' is already listening for this user"))
-        let told: [HostClient.WatchFailure] = [.turnedOff, .elsewhere, .notEnrolled]
-        #expect(Set(told.compactMap(\.errorDescription)).count == 3 && Set(told.compactMap(\.recoverySuggestion)).count == 3)
+        let told: [HostClient.WatchFailure] = [.turnedOff, .elsewhere, .notEnrolled, .noLongerOffered, .keyGone]
+        #expect(Set(told.compactMap(\.errorDescription)).count == 5 && Set(told.compactMap(\.recoverySuggestion)).count == 5)
         #expect(await end(0, "") as? HostClient.WatchFailure == .ended(""))
 
         let silent = FakeProcess()
@@ -586,6 +628,13 @@ extension ApprovalVectors.Vector {
         odd.say("Welcome to example-mac\n")
         let greeting = FakeConnection(processes: [odd]) { _ in CommandResult(status: 0, output: Data()) }
         await #expect(throws: HostClient.WatchFailure.self) { try await client(greeting).watchApprovals(key: deviceKey) { _ in } }
+    }
+
+    /// Each names a program on the Mac as what may be behind it.
+    @Test func sendsTheUserToLookAtTheMac() {
+        #expect(HostClient.WatchFailure.noLongerOffered.recoverySuggestion?.contains("Look at the Mac before you approve or enroll") == true)
+        #expect(HostClient.WatchFailure.keyGone.recoverySuggestion?.contains("ls /var/db/fleet-approve/approvers") == true)
+        #expect(HostClient.WatchFailure.elsewhere.localizedDescription.contains("Another device, or a program on the Mac"))
     }
 
     @Test func answersOnceAndOnlyOnce() async throws {

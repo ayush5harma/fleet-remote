@@ -1,33 +1,18 @@
 import CryptoKit
 import XCTest
-import notify
 
 /// Approving `sudo`, against the scratch host that scripts/approval-test.sh
 /// starts. The host's `phone-access` is a stand-in and so is its sudo: a request
 /// is a file that this test writes, and the answer one that it reads and checks
 /// as the Mac's module would.
 @MainActor
-final class ApprovalTests: XCTestCase {
-    private var app: XCUIApplication!
-    private var values: [String: String] = [:]
-    private var approve: URL!
+final class ApprovalTests: ApprovalTestCase {
+    private var approve: URL { scratch.appending(path: "approve") }
     private var publicKey: P256.Signing.PublicKey!
     private var fingerprint = ""
 
-    override func setUp() async throws {
-        continueAfterFailure = false
-        values = ProcessInfo.processInfo.environment
-        try XCTSkipIf(values["APPROVALS"] == nil, "run scripts/approval-test.sh")
-        approve = URL(filePath: values["SCRATCH_DIR"]!).appending(path: "approve")
-        if UIDevice.current.userInterfaceIdiom == .pad { XCUIDevice.shared.orientation = .landscapeLeft }
-        FaceID.enroll()
-        app = XCUIApplication()
-        if let size = values["TEXT_SIZE"] { app.launchArguments += ["-UIPreferredContentSizeCategoryName", size] }
-        app.launch()
-    }
-
     func testAsksAndAnswers() throws {
-        try pair()
+        try pair(as: "example-mac")
         let button = app.buttons["approvals-example-mac"].firstMatch
         pause(3)
         XCTAssertFalse(button.exists, "a host without the feature shows nothing")
@@ -42,7 +27,9 @@ final class ApprovalTests: XCTestCase {
         try enroll(through: button)
 
         try approvesAPlainOne()
+        try drawsTheEndOfALongOne()
         try showsAllOfADifficultOne()
+        try refusesWhatIsMostlyHidden()
         try takesThemInTurn()
         try comesUpOverAnotherSheet()
         try refusesOneOfAnotherMac()
@@ -69,31 +56,9 @@ final class ApprovalTests: XCTestCase {
 
     // MARK: Setting up
 
-    private func pair() throws {
-        app.buttons["This Device's Key"].firstMatch.waitAndTap()
-        let key = app.staticTexts["public-key"]
-        XCTAssertTrue(key.waitForExistence(timeout: 10))
-        try (key.label + "\n").write(
-            to: URL(filePath: values["SCRATCH_DIR"]!).appending(path: "authorized_keys"), atomically: false, encoding: .utf8)
-        app.buttons["Done"].firstMatch.waitAndTap()
-
-        var link = URLComponents(string: "fleet-remote://pair")!
-        link.queryItems = [
-            "host": "example-mac", "user": values["SCRATCH_USER"]!, "port": values["SCRATCH_PORT"]!,
-            "other.address": "127.0.0.1", "hostkey": values["SCRATCH_FINGERPRINT"]!,
-        ].map { URLQueryItem(name: $0.key, value: $0.value) }
-        XCUIDevice.shared.system.open(link.url!)
-        let open = springboard.buttons["Open"]
-        if open.waitForExistence(timeout: 5) { open.tap() }
-        app.buttons["Add"].firstMatch.waitAndTap()
-        let anyway = app.alerts.buttons["Add Anyway"]
-        if anyway.waitForExistence(timeout: 2) { anyway.tap() }
-        XCTAssertTrue(app.descendants(matching: .any)["pane-Approve the release plan?"].firstMatch.waitForExistence(timeout: 20))
-    }
-
     private func enroll(through button: XCUIElement) throws {
         button.waitAndTap()
-        app.buttons["Make a Key for Approving"].waitAndTap()
+        scroll(to: app.buttons["Make a Key for Approving"].firstMatch).waitAndTap()
         let line = scroll(to: app.staticTexts["approval-key"])
         let fields = line.label.split(separator: " ")
         XCTAssertEqual(fields.first, "ecdsa-sha2-nistp256")
@@ -105,6 +70,10 @@ final class ApprovalTests: XCTestCase {
             scroll(to: app.descendants(matching: .any)["approval-typed"].firstMatch).label.replacingOccurrences(of: " ", with: ""),
             String(fingerprint.suffix(12)))
         save("enroll-typed")
+        for command in ["/usr/bin/sudo /run/current-system/sw/bin/fleet-approver add my-phone --clipboard", "ssh-keygen -lf /var/db/fleet-approve/approvers/my-phone.pub"] {
+            XCTAssertEqual(scroll(to: app.staticTexts[command].firstMatch).label, command)
+        }
+        XCTAssertFalse(app.buttons["approval-compared"].exists, "there is nothing to compare yet")
 
         let other = "SHA256:" + String(repeating: "B", count: 42) + "A"
         try #"""
@@ -113,8 +82,21 @@ final class ApprovalTests: XCTestCase {
         waitFor("the page notices the key and the app listens") { self.isListening }
         let stranger = scroll(to: app.descendants(matching: .any)["approver-old-tablet"].firstMatch)
         XCTAssertTrue(stranger.label.contains("Not this device"))
-        XCTAssertTrue(app.descendants(matching: .any)["approver-my-phone"].firstMatch.label.contains("This device"))
+        XCTAssertTrue(app.descendants(matching: .any)["approver-my-phone"].firstMatch.label.contains("not compared yet"))
         save("approvers")
+        // The Mac's word alone is no success.
+        let there = app.descendants(matching: .any)["approval-key-there"].firstMatch
+        let page = app.collectionViews["approvals-page"]
+        page.swipeDown()
+        for _ in 0..<8 where !there.isHittable { page.swipeDown(velocity: .slow) }
+        XCTAssertTrue(there.label.contains("The Mac says it has it"), there.label)
+        XCTAssertFalse(app.staticTexts["approval-key"].exists, "nothing is left to enroll")
+        save("not-compared")
+        scroll(to: app.buttons["approval-compared"]).tap()
+        XCTAssertTrue(app.buttons["approval-compared"].waitForNonExistence(timeout: 5))
+        for _ in 0..<8 where !there.isHittable { page.swipeDown(velocity: .slow) }
+        XCTAssertTrue(there.label.contains("you compared it"), there.label)
+        save("compared")
         app.buttons["Done"].firstMatch.waitAndTap()
     }
 
@@ -138,7 +120,7 @@ final class ApprovalTests: XCTestCase {
         let long = (1...40).map { "--exclude=/srv/project/build/cache/\($0)" }
         let request = try ask(
             ["sudo", "-HE", "rsync", "-a", "a b", "x\u{202E}cod.exe", "p\u{430}th", ""] + long + ["/srv/project", "/mnt/backup"],
-            environment: [("EDITOR", "vim -u NONE"), ("PATH", "/tmp/bin:/usr/bin:/bin")], truncated: true)
+            environment: [("EDITOR", "vim -u NONE"), ("PATH", "/tmp/bin:/usr/bin:/bin")], truncated: true, lasting: 280)
         XCTAssertTrue(approveButton.waitForExistence(timeout: 5))
         pause(2)
         XCTAssertFalse(approveButton.isEnabled, "the end has not been seen")
@@ -163,6 +145,59 @@ final class ApprovalTests: XCTestCase {
         app.buttons["approval-deny"].waitAndTap()
         XCTAssertEqual(try waitForAnswer(to: request)["decision"] as? String, "deny")
         XCTAssertTrue(approveButton.waitForNonExistence(timeout: 5))
+    }
+
+    /// As long as the app lets one be, which in the largest text size is well
+    /// over a hundred screens. Approve comes on at its end, so that has to be
+    /// there to see.
+    private func drawsTheEndOfALongOne() throws {
+        let long = (1...58).map { "--exclude=/srv/project/\(String(repeating: "x", count: 170))/\($0)" }
+        let end = String(repeating: "W", count: 60)
+        let request = try ask(["sudo", "/bin/echo", String(repeating: "\u{1}", count: 150)] + long + [end], lasting: 600)
+        XCTAssertTrue(approveButton.waitForExistence(timeout: 10))
+        let command = app.staticTexts["approval-command"]
+        XCTAssertTrue(command.label.hasSuffix(end))
+        let scrolls = app.scrollViews.containing(.staticText, identifier: "approval-command").firstMatch
+        var visible = scrolls.frame
+        visible.origin.y += 130
+        visible.size.height -= 150
+        // Down in long throws, with a look at each stop.
+        for _ in 0..<150 where !approveButton.isEnabled {
+            let part = command.frame.intersection(visible)
+            if part.height > 120 { XCTAssertGreaterThan(try brightShare(of: part), 0.02, "drawn at \(part) of \(command.frame)") }
+            scrolls.swipeUp(velocity: command.frame.maxY > 15_000 ? 8000 : .default)
+        }
+        XCTAssertTrue(approveButton.isEnabled)
+
+        // Then to the last line, by the distance that is left to it.
+        let line: CGFloat = values["TEXT_SIZE"] == nil ? 22 : 60
+        var last: CGRect { CGRect(x: command.frame.minX, y: command.frame.maxY - line, width: 90, height: line) }
+        for _ in 0..<60 {
+            let distance = visible.midY - last.midY
+            if visible.contains(last) { break }
+            let middle = scrolls.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            middle.press(
+                forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: min(max(distance, -200), 200))),
+                withVelocity: .fast, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(visible.contains(last))
+        XCTAssertGreaterThan(try brightShare(of: last), 0.02, "the last line is drawn")
+        save("long-end")
+        app.buttons["approval-deny"].waitAndTap()
+        XCTAssertEqual(try waitForAnswer(to: request)["decision"] as? String, "deny")
+        XCTAssertTrue(approveButton.waitForNonExistence(timeout: 5))
+    }
+
+    private func refusesWhatIsMostlyHidden() throws {
+        let request = try ask(["sudo", "/bin/echo", String(repeating: "\u{1}", count: 2500), "rm"])
+        let refusal = app.staticTexts["approval-refusal"]
+        XCTAssertTrue(refusal.waitForExistence(timeout: 5))
+        XCTAssertTrue(refusal.label.contains("2500 characters that would not show"), refusal.label)
+        XCTAssertFalse(approveButton.exists)
+        save("mostly-hidden")
+        app.buttons["approval-deny"].waitAndTap()
+        XCTAssertEqual(try waitForAnswer(to: request)["decision"] as? String, "deny")
+        XCTAssertTrue(refusal.waitForNonExistence(timeout: 5))
     }
 
     private func takesThemInTurn() throws {
@@ -257,7 +292,7 @@ final class ApprovalTests: XCTestCase {
         let other = open(approve.appending(path: "lock").path, O_RDWR)
         XCTAssertEqual(flock(other, LOCK_EX | LOCK_NB), 0)
         app.activate()
-        says("Another device is listening", "Close Fleet Remote on the other device")
+        says("Another device, or a program on the Mac, is listening", "Close Fleet Remote on the other device")
         save("elsewhere")
         close(other)
         waitFor("it takes over by itself", seconds: 40) { self.isListening }
@@ -266,11 +301,26 @@ final class ApprovalTests: XCTestCase {
         let list = approve.appending(path: "approvers.json")
         let approvers = try Data(contentsOf: list)
         try Data("[]".utf8).write(to: list, options: .atomic)
-        says("does not have this device's key", "Enroll it at the Mac")
+        says("had this device's key and now says that it does not", "ls /var/db/fleet-approve/approvers")
         XCTAssertFalse(isListening)
-        save("not-enrolled")
+        XCTAssertFalse(app.staticTexts["approval-key"].exists, "first look, then enroll")
+        save("key-gone")
         try approvers.write(to: list, options: .atomic)
         waitFor("it notices that the key is back") { self.isListening }
+        XCTAssertTrue(scroll(to: app.buttons["approval-compared"]).exists, "the key that came back may be another one")
+
+        // The feature gone from a Mac that had the key, as after somebody put
+        // another phone-access in front. Hosts that never had it stay silent.
+        let gone = approve.appendingPathExtension("gone")
+        try FileManager.default.moveItem(at: approve, to: gone)
+        leaveAndReturn()
+        for _ in 0..<8 where !reason.isHittable { app.collectionViews["approvals-page"].swipeDown(velocity: .slow) }
+        says("now does not answer as one that does", "Look at the Mac before")
+        save("no-longer-offered")
+        // The stand-in's watch could not take its mark away with it.
+        try? FileManager.default.removeItem(at: gone.appending(path: "listening"))
+        try FileManager.default.moveItem(at: gone, to: approve)
+        waitFor("it is there again", seconds: 90) { self.isListening }
         app.buttons["Done"].firstMatch.waitAndTap()
         XCTAssertTrue(app.buttons["Done"].firstMatch.waitForNonExistence(timeout: 5))
     }
@@ -347,85 +397,4 @@ final class ApprovalTests: XCTestCase {
                 try P256.Signing.ECDSASignature(derRepresentation: der),
                 for: Data("fleet-approve-v1\n\(request.id)\n\(hash)\napprove\n".utf8)))
     }
-
-    // MARK: Driving
-
-    private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
-    private var approveButton: XCUIElement { app.buttons["approval-approve"].firstMatch }
-
-    /// iOS asks once whether the app may use Face ID at all.
-    private func allowFaceID() {
-        for name in ["OK", "Allow"] where springboard.alerts.buttons[name].waitForExistence(timeout: 2) {
-            springboard.alerts.buttons[name].tap()
-            return
-        }
-    }
-
-    /// A look from before iOS asks is lost, and when it asks depends on how busy
-    /// the machine is.
-    private func look(matches: Bool, until done: () -> Bool) {
-        for _ in 0..<12 where !done() {
-            FaceID.look(matches: matches)
-            pause(1.5)
-        }
-    }
-
-    private func readToTheEnd() {
-        let scrolls = app.scrollViews.containing(.staticText, identifier: "approval-command").firstMatch
-        for _ in 0..<40 where !approveButton.isEnabled { scrolls.swipeUp() }
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: approveButton)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
-    }
-
-    @discardableResult
-    private func scroll(to element: XCUIElement) -> XCUIElement {
-        _ = element.waitForExistence(timeout: 3)
-        let list = app.collectionViews["approvals-page"]
-        for _ in 0..<15 where !element.exists || !element.isHittable { list.swipeUp(velocity: .slow) }
-        XCTAssertTrue(element.exists)
-        return element
-    }
-
-    private func leaveAndReturn() {
-        XCUIDevice.shared.press(.home)
-        pause(2)
-        app.activate()
-    }
-
-    private func waitFor(_ what: String, seconds: Int = 20, _ condition: () -> Bool) {
-        for _ in 0..<(seconds * 4) where !condition() { pause(0.25) }
-        XCTAssertTrue(condition(), what)
-    }
-
-    private func pause(_ seconds: TimeInterval) { _ = XCTWaiter.wait(for: [expectation(description: "")], timeout: seconds) }
-
-    private func save(_ name: String) {
-        guard let folder = values["SHOTS_DIR"] else { return }
-        pause(0.7)
-        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(filePath: folder).appending(path: "approval-\(name).png"))
-    }
-}
-
-extension XCUIElement {
-    @MainActor fileprivate func waitAndTap() {
-        // One that exists can still be where nothing can hit it, as after a
-        // turn of the device.
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: self)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, "\(self) can be tapped")
-        tap()
-    }
-}
-
-/// The simulator's Face ID, as its Features menu drives it.
-private enum FaceID {
-    static func enroll() {
-        let name = "com.apple.BiometricKit.enrollmentChanged"
-        var token: Int32 = 0
-        guard notify_register_check(name, &token) == NOTIFY_STATUS_OK else { return }
-        notify_set_state(token, 1)
-        notify_post(name)
-        notify_cancel(token)
-    }
-
-    static func look(matches: Bool) { notify_post("com.apple.BiometricKit_Sim.pearl.\(matches ? "match" : "nomatch")") }
 }

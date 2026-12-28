@@ -207,6 +207,13 @@ public enum HostContract {
     static let listApprovers = shell("command -v phone-access >/dev/null 2>&1 || exit \(notFound); exec phone-access approver list --json")
 
     /// Why a watch ended by itself.
+    /// What enrolls, removes and lists the keys that can approve. In full: it
+    /// lives where only root can change it, and a bare name would leave it to
+    /// the caller's PATH which file gets the password.
+    public static let approverCommand = "/usr/bin/sudo /run/current-system/sw/bin/fleet-approver"
+    /// Only root's own shell tells the truth about these files.
+    public static let lookAtApprovers = "ls /var/db/fleet-approve/approvers"
+
     static func watchEnd(status: Int?, errorText: String) -> HostClient.WatchFailure {
         switch status {
         case notFound, 2: .notOffered

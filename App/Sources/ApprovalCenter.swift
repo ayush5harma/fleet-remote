@@ -11,7 +11,7 @@ final class ApprovalCenter {
     enum Listening: Equatable {
         /// Not asked yet, or not connected.
         case unknown
-        /// This host does not ask phones. Nothing about it is shown.
+        /// This host does not ask phones and never did. Nothing about it is shown.
         case notOffered
         /// It did, or has this device's key, and its owner turned it off there.
         case turnedOff
@@ -23,8 +23,11 @@ final class ApprovalCenter {
         case notEnrolled
         case starting
         case listening
-        /// Another device has the place.
+        /// Something else has the place.
         case elsewhere
+        /// It had this device's key and says now that it does not, or no longer
+        /// answers as a Mac that asks phones.
+        case doubtful(HostClient.WatchFailure)
         case failed(String)
     }
 
@@ -43,6 +46,11 @@ final class ApprovalCenter {
     private(set) var step = Step.deciding
     private(set) var listening: [RemoteHost.ID: Listening] = [:]
     private(set) var approvers: [RemoteHost.ID: [Approver]] = [:]
+    /// The hosts that said that they have this device's key, and those where the
+    /// user compared it, each with that key's fingerprint. Kept, because what a
+    /// host says today can come from a program there.
+    private var enrolled = KeyPerHost("approvalKeyEnrolled")
+    private var compared = KeyPerHost("approvalKeyCompared")
 
     /// The name a host's requests have to carry, which the saved list knows.
     @ObservationIgnored var expectedName: (RemoteHost.ID) -> String? = { _ in nil }
@@ -85,6 +93,22 @@ final class ApprovalCenter {
         approver.fingerprint != nil && approver.fingerprint == usableKey?.fingerprint
     }
 
+    /// Whether the user has compared the key that the host has with this one.
+    func isCompared(on host: RemoteHost.ID) -> Bool { compared.has(usableKey?.fingerprint, host) }
+
+    func setCompared(on host: RemoteHost.ID) { compared[host] = usableKey?.fingerprint }
+
+    /// What the host says about who can approve there.
+    private func heard(_ list: [Approver], from host: RemoteHost.ID) {
+        if approvers[host] != list { approvers[host] = list }
+        if list.contains(where: isThisDevice) {
+            enrolled[host] = usableKey?.fingerprint
+        } else {
+            // Should it come back, it need not be the same.
+            compared[host] = nil
+        }
+    }
+
     // MARK: Listening
 
     /// Whether the host's page has anything to say.
@@ -100,6 +124,8 @@ final class ApprovalCenter {
             stop(gone.id)
             listening[gone.id] = nil
             approvers[gone.id] = nil
+            enrolled[gone.id] = nil
+            compared[gone.id] = nil
         }
         self.hosts = hosts
         for host in hosts where listeners[host.id] == nil { restart(host) }
@@ -165,7 +191,7 @@ final class ApprovalCenter {
         // What still waits comes again with the next watch.
         queue.forget(host)
         switch listening[host] {
-        case .listening, .turnedOff, .elsewhere, .failed: listening[host] = .starting
+        case .listening, .turnedOff, .elsewhere, .doubtful, .failed: listening[host] = .starting
         default: break
         }
         showQueue()
@@ -189,12 +215,18 @@ final class ApprovalCenter {
                 DevelopmentLog.note("Stopped listening for sudo: \(error)")
                 if listening[host.id] == .listening { (pace, turnedAway) = (RefreshPace(), 0) }
                 // Offered or not, a host never asked yet shows nothing.
-                let known = isOffered(by: host.id) || approvers[host.id]?.contains(where: isThisDevice) == true
+                let hadTheKey = enrolled.has(usableKey?.fingerprint, host.id)
+                let known = isOffered(by: host.id) || hadTheKey
                 var pause = pace.next(after: error) ?? .seconds(60)
                 switch error {
                 case HostClient.WatchFailure.notOffered:
-                    listening[host.id] = .notOffered
-                    return
+                    // Turned off here too, nobody waits for anything from it.
+                    guard known, Setting.listens(to: host.id) else {
+                        listening[host.id] = .notOffered
+                        return
+                    }
+                    listening[host.id] = .doubtful(.noLongerOffered)
+                    pause = .seconds(60)
                 case HostClient.WatchFailure.turnedOff:
                     // A Mac that never asked this device is none of its business.
                     guard known else {
@@ -204,7 +236,7 @@ final class ApprovalCenter {
                     listening[host.id] = .turnedOff
                     pause = .seconds(60)
                 case HostClient.WatchFailure.notEnrolled:
-                    listening[host.id] = .notEnrolled
+                    listening[host.id] = hadTheKey ? .doubtful(.keyGone) : .notEnrolled
                     return
                 case HostClient.WatchFailure.elsewhere:
                     // The first time it can be this device's own last watch,
@@ -224,11 +256,8 @@ final class ApprovalCenter {
 
     /// Returns when nothing is left to do until something changes.
     private func listen(to host: HostModel, over client: HostClient) async throws {
-        guard let approvers = try await client.approvers() else {
-            listening[host.id] = .notOffered
-            return
-        }
-        self.approvers[host.id] = approvers
+        guard let approvers = try await client.approvers() else { throw HostClient.WatchFailure.notOffered }
+        heard(approvers, from: host.id)
         guard Setting.listens(to: host.id) else {
             // It was offered when the user turned it off, and off means off:
             // not even the short watch that would tell whether it still is.
@@ -265,10 +294,10 @@ final class ApprovalCenter {
     func refreshApprovers(of host: HostModel) async {
         guard let client = host.client, host.network != nil, let new = try? await client.approvers(), !Task.isCancelled
         else { return }
-        approvers[host.id] = new
+        heard(new, from: host.id)
         // Enrolled while the page was open, or no longer.
         let isEnrolled = new.contains(where: isThisDevice)
-        if listening[host.id] == .notEnrolled, isEnrolled { restart(host) }
+        if [.notEnrolled, .doubtful(.keyGone), .doubtful(.noLongerOffered)].contains(listening[host.id]), isEnrolled { restart(host) }
         if listening[host.id] == .listening, !isEnrolled { restart(host) }
     }
 
@@ -357,6 +386,28 @@ final class ApprovalCenter {
         queue.finish(item.id)
         showQueue()
     }
+}
+
+/// A key's fingerprint for each host, kept between starts of the app.
+private struct KeyPerHost {
+    private let name: String
+    private var values: [String: String]
+
+    init(_ name: String) {
+        self.name = name
+        values = UserDefaults.standard.dictionary(forKey: name) as? [String: String] ?? [:]
+    }
+
+    subscript(host: RemoteHost.ID) -> HostKeyFingerprint? {
+        get { values[host.uuidString].flatMap(HostKeyFingerprint.init) }
+        set {
+            guard values[host.uuidString] != newValue?.description else { return }
+            values[host.uuidString] = newValue?.description
+            UserDefaults.standard.set(values, forKey: name)
+        }
+    }
+
+    func has(_ key: HostKeyFingerprint?, _ host: RemoteHost.ID) -> Bool { key != nil && self[host] == key }
 }
 
 extension Setting {

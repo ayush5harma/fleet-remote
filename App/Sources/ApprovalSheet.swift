@@ -114,6 +114,9 @@ struct ApprovalSheet: View {
             message
                 .font(.subheadline)
                 .multilineTextAlignment(.center)
+                // Whole, and with room left for the buttons under it.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
             if isOver {
                 Button { center.close(item) } label: { Text("Close").frame(maxWidth: .infinity) }
@@ -163,8 +166,9 @@ struct ApprovalSheet: View {
                 .foregroundStyle(.tint)
         case .sent(approved: false): Label("Denied", systemImage: "xmark")
         case .failed(let text, _):
-            Label { Text(verbatim: text) } icon: { Image(systemName: "exclamationmark.triangle.fill") }
+            Label { Text(verbatim: text) } icon: { Image(systemName: "exclamationmark.triangle.fill").accessibilityHidden(true) }
                 .foregroundStyle(.red)
+                .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("approval-problem")
         case .deciding:
             if hasExpired {
@@ -208,7 +212,7 @@ private struct RequestDetails: View {
     var body: some View {
         let warnings = request.warnings
         VStack(alignment: .leading, spacing: 20) {
-            Text(verbatim: "\(what) as \(VisibleText(request.runsAs).flat)?")
+            Text(verbatim: "\(what) as \(ApprovalWarning.quote(request.runsAs))?")
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
             Warnings(warnings: warnings.filter { !$0.isAboutEnvironment })
@@ -235,9 +239,8 @@ private struct RequestDetails: View {
             Text(request.isTruncated ? "Command, not all of it" : "Command")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            RequestText(words: request.arguments, emptyIs: empty)
+            RequestText(words: request.arguments, emptyIs: empty, style: .body)
                 .accessibilityIdentifier("approval-command")
-                .font(.body.monospaced())
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(.terminalGround), in: .rect(cornerRadius: 16))
@@ -301,11 +304,11 @@ private struct Fact: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 name
                 Spacer(minLength: 0)
-                RequestText(value, emptyIs: emptyIs).font(.callout.monospaced())
+                RequestText(value, emptyIs: emptyIs, style: .callout)
             }
             VStack(alignment: .leading, spacing: 3) {
                 name
-                RequestText(value, emptyIs: emptyIs).font(.callout.monospaced())
+                RequestText(value, emptyIs: emptyIs, style: .callout)
             }
         }
         .accessibilityElement(children: .combine)
@@ -318,9 +321,14 @@ private struct Fact: View {
 private struct RequestText: View {
     private let text: AttributedString
     private let spoken: String
+    private let style: UIFont.TextStyle
+    /// Read so that the font below is made again when it changes.
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 300
 
     /// One value. Empty ones are named.
-    init(_ value: String, emptyIs empty: String) {
+    init(_ value: String, emptyIs empty: String, style: UIFont.TextStyle) {
+        self.style = style
         let visible = VisibleText(value)
         text = value.isEmpty ? Self.mark(empty) : Self.draw(visible)
         spoken = value.isEmpty ? empty : Self.speak(visible)
@@ -328,7 +336,8 @@ private struct RequestText: View {
 
     /// A command. Each word has a ground of its own, and a space inside one is
     /// drawn, so that two words never look like one or one like two.
-    init(words: [String], emptyIs empty: String) {
+    init(words: [String], emptyIs empty: String, style: UIFont.TextStyle) {
+        self.style = style
         var whole = AttributedString()
         var parts: [String] = []
         for (index, word) in words.enumerated() {
@@ -344,10 +353,46 @@ private struct RequestText: View {
     }
 
     var body: some View {
-        Text(AttributedString("\u{202D}") + text + AttributedString("\u{202C}"))
-            .foregroundStyle(.primary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel(Text(verbatim: spoken))
+        let font = UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: style).pointSize, weight: .regular)
+        Group {
+            if text.characters.count <= 600 {
+                line(text)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(Self.pieces(of: text, in: font, width: width).enumerated()), id: \.offset) { line($0.element) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            }
+        }
+        .font(Font(font))
+        .foregroundStyle(.primary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: spoken))
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    private func line(_ text: AttributedString) -> some View {
+        Text(AttributedString("\u{202D}") + text + AttributedString("\u{202C}")).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// iOS leaves a text empty, without a word, when it is many screens high.
+    /// So a long one is several, each cut where a line ends anyway.
+    private static func pieces(of text: AttributedString, in font: UIFont, width: CGFloat) -> [AttributedString] {
+        let string = String(text.characters)
+        let typesetter = CTTypesetterCreateWithAttributedString(NSAttributedString(string: string, attributes: [.font: font]))
+        var pieces: [AttributedString] = []
+        var (start, length) = (0, string.utf16.count)
+        while start < length {
+            var end = start
+            for _ in 0..<12 where end < length { end += max(CTTypesetterSuggestLineBreak(typesetter, end, width), 1) }
+            let part = String.Index(utf16Offset: start, in: string)..<String.Index(utf16Offset: min(end, length), in: string)
+            // Whole and in one piece rather than without a part of it.
+            guard let range = Range(part, in: text) else { return [text] }
+            pieces.append(AttributedString(text[range]))
+            start = end
+        }
+        return pieces
     }
 
     private static func draw(_ visible: VisibleText) -> AttributedString {
@@ -393,12 +438,18 @@ extension ApprovalWarning {
         return characters.count > 4 ? "\(named); and \(characters.count - 4) more" : named
     }
 
+    /// In a sentence. The whole of it stands in the command.
+    fileprivate static func quote(_ text: String) -> String {
+        let flat = VisibleText(text).flat
+        return flat.count <= 100 ? flat : "\(flat.prefix(60))… (\(flat.count) characters, all of them in the command below)"
+    }
+
     fileprivate var title: String {
         switch self {
         case .truncated: "Not all of it is shown"
         case .hiddenVariables: "Passes on variables you cannot see"
         case .unknownOption: "Has an option of sudo this app does not know"
-        case .rootShell: "Opens a shell"
+        case .rootShell: "Opens a shell or runs input you do not see"
         case .editsFiles: "Edits files"
         case .otherName: "Goes by a name its caller made up"
         case .assignments: "Sets variables for the command"
@@ -413,17 +464,17 @@ extension ApprovalWarning {
         case .truncated:
             return "The command or its variables were too long, and the Mac cut them. What is missing can also say who it runs as. If you do not know what it is, deny it and look at the Mac."
         case .hiddenVariables(let option):
-            return "\(VisibleText(option).flat) gives the command the caller's variables. The Mac does not send them, and they can change what runs."
+            return "\(Self.quote(option)) gives the command the caller's variables. The Mac does not send them, and they can change what runs."
         case .unknownOption(let option):
-            return "\(VisibleText(option).flat) may change who it runs as or what it is given. Read the command itself."
+            return "\(Self.quote(option)) may change who it runs as or what it is given. Read the command itself."
         case .rootShell:
-            return "Everything typed in that shell runs without asking you again."
+            return "What is typed into it, or stands in a script it reads, runs with these rights and without asking you again."
         case .editsFiles:
             return "The words after the options are files. The editor of whoever ran sudo changes them, and they are written back with these rights. You do not see the changes."
         case .otherName(let name):
-            return "The first word is \(name.isEmpty ? "empty" : VisibleText(name).flat). It is sudo that asks, and it reads the words after that one as always."
+            return "The first word is \(name.isEmpty ? "empty" : Self.quote(name)). It is sudo that asks, and it reads the words after that one as always."
         case .assignments(let names):
-            return "\(names.map { VisibleText($0).flat }.formatted(.list(type: .and))): written into the command below, and passed on to what runs. They can change what it does."
+            return "\(names.prefix(8).map(Self.quote).formatted(.list(type: .and)))\(names.count > 8 ? " and \(names.count - 8) more" : ""): written into the command below, and passed on to what runs. They can change what it does."
         case .hiddenCharacters(let characters):
             return "They would not show, or would move the text around them, so they are named in ⟨ ⟩: \(Self.list(characters))."
         case .unusualCharacters(let characters):
