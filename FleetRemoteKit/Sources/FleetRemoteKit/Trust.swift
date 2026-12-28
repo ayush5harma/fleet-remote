@@ -52,8 +52,11 @@ extension HostBook {
             outcome = .conflict(saved)
         } else {
             outcome = .new
-            sameMachine = hosts.first { !$0.pinsAreDisjoint(with: link.hostKeys) }
-            namesakes = self.namesakes(of: link.name).filter { $0.pinsAreDisjoint(with: link.hostKeys) }
+            // One key in common proves nothing here: they are public, and the
+            // others would be trusted too. A stranger holds none of these.
+            func isSame(_ host: RemoteHost) -> Bool { Set(host.pinnedKeys).isSuperset(of: link.hostKeys) }
+            sameMachine = hosts.first(where: isSame)
+            namesakes = self.namesakes(of: link.name).filter { !isSame($0) }
         }
         return PairingReview(
             link: link, outcome: outcome, sameMachine: sameMachine, namesakes: namesakes,

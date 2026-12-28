@@ -57,7 +57,7 @@ final class ApprovalTests: XCTestCase {
         app.switches["Listen for Requests"].switches.firstMatch.tap()
         waitFor("it stops when it is turned off") { !self.isListening }
         waitFor("the page says so") { self.app.staticTexts["approval-state"].label.hasSuffix("Off") }
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.waitAndTap()
         let ignored = try ask(["sudo", "/usr/bin/true"])
         pause(3)
         XCTAssertFalse(approveButton.exists)
@@ -67,12 +67,12 @@ final class ApprovalTests: XCTestCase {
     // MARK: Setting up
 
     private func pair() throws {
-        app.buttons["This Device's Key"].firstMatch.tap()
+        app.buttons["This Device's Key"].firstMatch.waitAndTap()
         let key = app.staticTexts["public-key"]
         XCTAssertTrue(key.waitForExistence(timeout: 10))
         try (key.label + "\n").write(
             to: URL(filePath: values["SCRATCH_DIR"]!).appending(path: "authorized_keys"), atomically: false, encoding: .utf8)
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.waitAndTap()
 
         var link = URLComponents(string: "fleet-remote://pair")!
         link.queryItems = [
@@ -89,7 +89,7 @@ final class ApprovalTests: XCTestCase {
     }
 
     private func enroll(through button: XCUIElement) throws {
-        button.tap()
+        button.waitAndTap()
         app.buttons["Make a Key for Approving"].waitAndTap()
         let line = scroll(to: app.staticTexts["approval-key"])
         let fields = line.label.split(separator: " ")
@@ -112,7 +112,7 @@ final class ApprovalTests: XCTestCase {
         XCTAssertTrue(stranger.label.contains("Not this device"))
         XCTAssertTrue(app.descendants(matching: .any)["approver-my-phone"].firstMatch.label.contains("This device"))
         save("approvers")
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.waitAndTap()
     }
 
     // MARK: Requests
@@ -160,7 +160,7 @@ final class ApprovalTests: XCTestCase {
         XCTAssertTrue(problem.waitForExistence(timeout: 10))
         XCTAssertNil(answer(to: request))
         save("not-approved")
-        app.buttons["approval-deny"].tap()
+        app.buttons["approval-deny"].waitAndTap()
         XCTAssertEqual(try waitForAnswer(to: request)["decision"] as? String, "deny")
         XCTAssertTrue(approveButton.waitForNonExistence(timeout: 5))
     }
@@ -172,7 +172,7 @@ final class ApprovalTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["1 more is waiting"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["approval-command"].label.hasSuffix("one"))
         save("queue")
-        app.buttons["approval-deny"].tap()
+        app.buttons["approval-deny"].waitAndTap()
         XCTAssertEqual(try waitForAnswer(to: first)["decision"] as? String, "deny")
         XCTAssertNil(answer(to: second))
         waitFor("the next one is shown") { self.app.staticTexts["approval-command"].label.hasSuffix("two") }
@@ -186,15 +186,15 @@ final class ApprovalTests: XCTestCase {
     }
 
     private func comesUpOverAnotherSheet() throws {
-        app.buttons["This Device's Key"].firstMatch.exists ? app.buttons["This Device's Key"].firstMatch.tap() : app.buttons["approvals-example-mac"].firstMatch.tap()
+        app.buttons["approvals-example-mac"].firstMatch.waitAndTap()
         XCTAssertTrue(app.buttons["Done"].firstMatch.waitForExistence(timeout: 5))
         let request = try ask(["sudo", "/usr/bin/true"])
         XCTAssertTrue(approveButton.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["approval-deny"].isHittable)
-        app.buttons["approval-deny"].tap()
+        app.buttons["approval-deny"].waitAndTap()
         XCTAssertEqual(try waitForAnswer(to: request)["decision"] as? String, "deny")
         XCTAssertTrue(approveButton.waitForNonExistence(timeout: 5))
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.waitAndTap()
         XCTAssertTrue(app.buttons["Done"].firstMatch.waitForNonExistence(timeout: 5), "the sheet below works again")
     }
 
@@ -205,7 +205,7 @@ final class ApprovalTests: XCTestCase {
         XCTAssertTrue(refusal.label.contains("other-mac"))
         XCTAssertFalse(approveButton.exists)
         save("refused")
-        app.buttons["approval-deny"].tap()
+        app.buttons["approval-deny"].waitAndTap()
         XCTAssertEqual(try waitForAnswer(to: request)["decision"] as? String, "deny")
         XCTAssertTrue(refusal.waitForNonExistence(timeout: 5))
     }
@@ -306,7 +306,7 @@ final class ApprovalTests: XCTestCase {
     @discardableResult
     private func scroll(to element: XCUIElement) -> XCUIElement {
         _ = element.waitForExistence(timeout: 3)
-        let list = app.collectionViews.element(boundBy: app.collectionViews.count - 1)
+        let list = app.collectionViews["approvals-page"]
         for _ in 0..<15 where !element.exists || !element.isHittable { list.swipeUp(velocity: .slow) }
         XCTAssertTrue(element.exists)
         return element
@@ -334,7 +334,10 @@ final class ApprovalTests: XCTestCase {
 
 extension XCUIElement {
     @MainActor fileprivate func waitAndTap() {
-        XCTAssertTrue(waitForExistence(timeout: 10))
+        // One that exists can still be where nothing can hit it, as after a
+        // turn of the device.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: self)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, "\(self) can be tapped")
         tap()
     }
 }

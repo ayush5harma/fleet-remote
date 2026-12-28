@@ -68,7 +68,7 @@ A `sudo` in a session you cannot reach waits for a password that nobody types. O
 Good to know:
 
 - The app listens only while it is on the screen. A Mac asks one device at a time.
-- Read before you approve. The app warns when the Mac cut the command, when variables are passed on that you cannot see, and when the text holds characters that hide or imitate others. **Approve** works only after you have scrolled to the end.
+- Read before you approve. The app warns when the Mac cut the command, when variables are passed on that you cannot see, when the command line sets some itself, and when the text holds characters that hide or imitate others. **Approve** works only after you have scrolled to the end.
 - One approval is for one `sudo`. Only a Mac with fleet's `sudoRemembers` turned on also lets the next ones in that terminal through, for five minutes.
 - Adding or changing a face or finger on the device ends the key. The app says so; make a new one and enroll it again.
 - The same screen turns listening off for that Mac and lists every key that can approve there. Remove any you do not know.

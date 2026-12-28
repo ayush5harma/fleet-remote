@@ -27,6 +27,7 @@ struct ApprovalsView: View {
                 }
                 approvers
             }
+            .accessibilityIdentifier("approvals-page")
             .navigationTitle("Approve sudo")
             .navigationSubtitle(Text(verbatim: name))
             .navigationBarTitleDisplayMode(.inline)

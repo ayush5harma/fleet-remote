@@ -16,6 +16,12 @@ struct SudoCommandLine: Hashable {
     /// show.
     private(set) var keepsEnvironment: String?
     private(set) var opensShell = false
+    /// `-e`, or a name that ends in `edit`, by which `sudo` goes as well.
+    private(set) var edits = false
+    /// The name it was started by, when that is not one of its own.
+    private(set) var otherName: String?
+    /// The names of the variables that the command line sets.
+    private(set) var assigned: [String] = []
     /// An option that this list does not know. What follows it is not read.
     private(set) var unknown: String?
     /// Where the command starts, if there is one.
@@ -25,11 +31,15 @@ struct SudoCommandLine: Hashable {
         var user: String?
         var group: String?
         var index = 1
+        let name = arguments.first.map { $0.utf8.split(separator: UInt8(ascii: "/")).last.map(Array.init) ?? [] } ?? []
+        if name.count > 4, name.suffix(4) == Array("edit".utf8) { edits = true }
+        if name != Array("sudo".utf8), name != Array("sudoedit".utf8) { otherName = arguments.first ?? "" }
 
         func take(_ option: UInt8, _ value: String?, as written: String) {
             switch Unicode.Scalar(option) {
             case "E": keepsEnvironment = keepsEnvironment ?? written
             case "s", "i": opensShell = true
+            case "e": edits = true
             case "u": user = value
             case "g": group = value
             default: break
@@ -48,7 +58,9 @@ struct SudoCommandLine: Hashable {
             }
             guard bytes.count > 1, bytes[0] == dash else {
                 // `NAME=value` sets a variable, and options may follow it.
-                guard bytes.first != UInt8(ascii: "/"), bytes.contains(UInt8(ascii: "=")) else { break }
+                guard bytes.first != UInt8(ascii: "/"), let end = bytes.firstIndex(of: UInt8(ascii: "=")) else { break }
+                let variable = String(decoding: bytes[..<end], as: UTF8.self)
+                if !assigned.contains(variable) { assigned.append(variable) }
                 index += 1
                 continue
             }

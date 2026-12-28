@@ -211,6 +211,9 @@ public actor HostClient {
                             }
                             lastWord.withLock { $0 = .now }
                             await receive(event)
+                            // A Mac says a handful of things a minute. One that
+                            // never stops must not keep this device busy.
+                            try await Task.sleep(for: .milliseconds(20))
                         }
                     }
                     try Task.checkCancellation()

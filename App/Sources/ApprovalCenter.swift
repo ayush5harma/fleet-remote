@@ -51,7 +51,7 @@ final class ApprovalCenter {
     @ObservationIgnored private var clocks: [RemoteHost.ID: MacClock] = [:]
     @ObservationIgnored private var answering: Task<Void, Never>?
     /// The request that `step` is about.
-    @ObservationIgnored private var shown: ApprovalQueue.Item.ID?
+    @ObservationIgnored private var shown: ApprovalQueue.Item?
     @ObservationIgnored private var inFront = false
     @ObservationIgnored private lazy var window = ApprovalWindow(center: self)
 
@@ -239,7 +239,8 @@ final class ApprovalCenter {
     private func heard(_ event: ApprovalEvent, from host: HostModel) {
         // One that was stopped may still have a line on its way.
         guard listeners[host.id] != nil, !Task.isCancelled else { return }
-        listening[host.id] = .listening
+        // Only a change: every write draws the views that read it again.
+        if listening[host.id] != .listening { listening[host.id] = .listening }
         switch event {
         case .heartbeat(let time): clocks[host.id, default: MacClock()].heard(time)
         case .request(let id, let bytes):
@@ -266,8 +267,8 @@ final class ApprovalCenter {
     // MARK: Answering
 
     private func showQueue() {
-        if shown != queue.current?.id {
-            shown = queue.current?.id
+        if shown != queue.current {
+            shown = queue.current
             step = .deciding
         }
         window.set(shown: queue.current != nil)
@@ -281,7 +282,7 @@ final class ApprovalCenter {
                 // Nothing of the request: the caller chose its words.
                 let signature = try await key.sign(request.signedMessage, reason: "Approve this one sudo on \(item.hostName)")
                 try Task.checkCancellation()
-                guard queue.current?.id == item.id else { return }
+                guard queue.current == item else { return }
                 // The card says that it is over.
                 guard !item.hasExpired() else { return step = .deciding }
                 try await send(.approve(request, key: key.fingerprint, signature: signature), for: item)
@@ -293,6 +294,7 @@ final class ApprovalCenter {
 
     func deny(_ item: ApprovalQueue.Item) {
         guard isFree(for: item), let answer = ApprovalAnswer.deny(id: item.id.request) else { return }
+        step = .sending
         answering = Task {
             do { try await send(answer, for: item) } catch { fail(error, item) }
         }
@@ -300,13 +302,13 @@ final class ApprovalCenter {
 
     /// For one that is over.
     func close(_ item: ApprovalQueue.Item) {
-        guard queue.current?.id == item.id else { return }
+        guard queue.current == item else { return }
         answering?.cancel()
         finish(item)
     }
 
     private func isFree(for item: ApprovalQueue.Item) -> Bool {
-        guard queue.current?.id == item.id, !item.hasExpired() else { return false }
+        guard queue.current == item, !item.hasExpired() else { return false }
         switch step {
         case .deciding, .failed(_, final: false): return true
         default: return false
@@ -315,17 +317,18 @@ final class ApprovalCenter {
 
     private func send(_ answer: ApprovalAnswer, for item: ApprovalQueue.Item) async throws {
         guard let client = hosts.first(where: { $0.id == item.id.host })?.client else { throw SSHFailure.closed }
+        guard queue.current == item else { return }
         step = .sending
         try await client.answer(answer)
-        guard queue.current?.id == item.id else { return }
+        guard queue.current == item else { return }
         step = .sent(approved: answer.approves)
         try? await Task.sleep(for: .milliseconds(answer.approves ? 1200 : 300))
-        if queue.current?.id == item.id { finish(item) }
+        if queue.current == item { finish(item) }
     }
 
     private func fail(_ error: any Error, _ item: ApprovalQueue.Item) {
         // Another request may be on the screen, or none.
-        guard !Task.isCancelled, queue.current?.id == item.id else { return }
+        guard !Task.isCancelled, queue.current == item else { return }
         let isFinal =
             switch error {
             case HostClient.AnswerFailure.refused, HostClient.AnswerFailure.mayHaveArrived: true

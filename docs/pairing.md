@@ -151,11 +151,15 @@ Rules where the protocol leaves room:
 
 - **Which Mac.** A signature counts on the Mac that made the request. So the name
   in it must be, byte for byte, the one in the pairing link, or for a Mac typed in
-  by hand the name the user gave it. Where two saved Macs go by one name, neither
-  can be approved for.
+  by hand the name the user gave it. Where two saved Macs go by one name and do
+  not have exactly the same host keys, neither can be approved for.
 - **Time.** `expires` is compared with the Mac's clock, as its heartbeats tell it.
 - **Form.** The app accepts exactly the fields of version 1 in their order, each
-  once. Any other field, value or version is refused, and can only be denied.
+  once, and none longer than three times what the module takes in, which is what
+  bytes that are no text can grow to. Anything else is refused, and can only be
+  denied.
+- **Cut requests.** Where `truncated` is set, an empty value is shown as "empty or
+  cut", because the module sends what it has no room for as empty.
 - **More than eight** waiting requests of one Mac are not shown; its module allows
   four.
 

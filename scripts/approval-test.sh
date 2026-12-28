@@ -38,10 +38,11 @@ xcrun simctl keychain "$device" reset
 xcrun simctl ui "$device" appearance "${3:-light}"
 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 || true
 
+[ -z "${4:-}" ] || export TEST_RUNNER_TEXT_SIZE=$4
 status=0
 TEST_RUNNER_APPROVALS=1 TEST_RUNNER_SCRATCH_DIR=$scratch TEST_RUNNER_SHOTS_DIR=$shots \
   TEST_RUNNER_SCRATCH_PORT=$(value port) TEST_RUNNER_SCRATCH_USER=$(value user) \
-  TEST_RUNNER_SCRATCH_FINGERPRINT=$(value fingerprint) ${4:+TEST_RUNNER_TEXT_SIZE=$4} \
+  TEST_RUNNER_SCRATCH_FINGERPRINT=$(value fingerprint) \
   xcodebuild test -project FleetRemote.xcodeproj -scheme FleetRemote -destination "platform=iOS Simulator,id=$device" \
   -only-testing:FleetRemoteUITests/ApprovalTests \
   -derivedDataPath build/dd -skipPackagePluginValidation ARCHS=arm64 >build/approval-test.log 2>&1 || status=$?

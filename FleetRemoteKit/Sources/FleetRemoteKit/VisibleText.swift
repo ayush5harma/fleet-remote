@@ -28,6 +28,7 @@ public struct VisibleText: Hashable, Sendable {
         let scalars = Array(text.unicodeScalars)
         var plain = String.UnicodeScalarView()
         var accents = 0
+        var seen: Set<Unicode.Scalar> = []
         func isSpace(_ index: Int) -> Bool { scalars.indices.contains(index) && scalars[index] == " " }
 
         for (index, scalar) in scalars.enumerated() {
@@ -40,9 +41,10 @@ public struct VisibleText: Hashable, Sendable {
                 // Piled up, they cover the lines above and below.
                 let hides = scalar.wouldNotShow || accents > 3
                 mark = hides ? "\u{27E8}\(scalar.code)\u{27E9}" : nil
+                // An accent can be both, by where it stands.
                 if hides {
                     if !hidden.contains(scalar) { hidden.append(scalar) }
-                } else if !scalar.isASCII, !unusual.contains(scalar) {
+                } else if !scalar.isASCII, seen.insert(scalar).inserted {
                     unusual.append(scalar)
                 }
             }

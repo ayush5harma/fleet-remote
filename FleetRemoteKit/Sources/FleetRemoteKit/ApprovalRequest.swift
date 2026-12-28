@@ -21,7 +21,7 @@ public enum ApprovalRefusal: Error, Hashable, Sendable, LocalizedError {
         case .otherHost(let named, let expected?):
             "The request says it comes from “\(VisibleText(named).flat.prefix(80))”, and this Mac is “\(expected)”. If you renamed the Mac, pair with it again."
         case .otherHost(let named, nil):
-            "The request says it comes from “\(VisibleText(named).flat.prefix(80))”, and the app cannot tell whether that is this Mac. Pair with it again, using the code that phone-access pair shows."
+            "The request says it comes from “\(VisibleText(named).flat.prefix(80))”. Another saved Mac goes by the same name with other keys, and nothing here could tell you the two apart. Remove one of them, or rename one Mac and pair with it again."
         }
     }
 }
@@ -40,6 +40,11 @@ public struct ApprovalRequest: Hashable, Sendable, Identifiable {
         "v", "id", "nonce", "created", "expires", "host", "user", "uid", "service", "tty", "cwd", "argv", "env",
         "truncated", "pane", "parent",
     ]
+    /// Three times what the module takes in: it writes a byte that is no text as
+    /// a character of three. Longer ones are not from it, and would only keep
+    /// this app busy.
+    private static let longest = ["host": 768, "user": 768, "service": 64, "tty": 192, "cwd": 3072, "pane": 48, "parent": 192]
+    private static let longestCommand = 3 * 4096
     private static let variables = ["HOME", "EDITOR", "VISUAL", "SUDO_EDITOR", "PATH"]
 
     public let bytes: Data
@@ -81,6 +86,7 @@ public struct ApprovalRequest: Hashable, Sendable, Identifiable {
 
         func text(_ name: String) throws(ApprovalRefusal) -> String {
             guard let value = values[name]?.string else { throw .malformed("its “\(name)” is not text") }
+            guard value.utf8.count <= Self.longest[name] ?? 64 else { throw .malformed("its “\(name)” is too long") }
             return value
         }
         func number(_ name: String) throws(ApprovalRefusal) -> Int64 {
@@ -109,6 +115,10 @@ public struct ApprovalRequest: Hashable, Sendable, Identifiable {
         let names = pairs.map(\.name)
         guard environment.count == pairs.count, names == Self.variables.filter(names.contains) else {
             throw .malformed("its “env” holds something else than the five variables")
+        }
+        // The module's limit is for both together.
+        guard (words + environment.map(\.value)).reduce(0, { $0 + $1.utf8.count }) <= Self.longestCommand else {
+            throw .malformed("its command is too long")
         }
 
         switch values["truncated"] {
@@ -188,9 +198,15 @@ public enum ApprovalWarning: Hashable, Sendable {
     /// `sudo` has options in this command that the app does not know.
     case unknownOption(String)
     case rootShell
+    /// `sudo -e`: files are edited by the caller's editor, then written back.
+    case editsFiles
+    /// `sudo` was started as something else, by the name given.
+    case otherName(String)
+    /// The command line itself sets these for the command.
+    case assignments([String])
     case hiddenCharacters([Unicode.Scalar])
     case unusualCharacters([Unicode.Scalar])
-    /// The names of the variables shown.
+    /// The names of the variables shown, also of those the Mac cut.
     case environment([String])
 }
 
@@ -211,9 +227,12 @@ extension ApprovalRequest {
     /// The program is a bare name, looked up in the `PATH` shown.
     public var isLookedUp: Bool {
         let line = SudoCommandLine(arguments)
-        guard let index = line.commandIndex else { return false }
+        guard let index = line.commandIndex, !line.edits else { return false }
         return !arguments[index].utf8.contains(UInt8(ascii: "/"))
     }
+
+    /// Files are edited, and no command runs.
+    public var editsFiles: Bool { SudoCommandLine(arguments).edits }
 
     public var warnings: [ApprovalWarning] {
         var found: [ApprovalWarning] = []
@@ -221,18 +240,23 @@ extension ApprovalRequest {
         let line = SudoCommandLine(arguments)
         if let option = line.keepsEnvironment { found.append(.hiddenVariables(option: option)) }
         if let option = line.unknown { found.append(.unknownOption(option)) }
+        if let name = line.otherName { found.append(.otherName(name)) }
+        if line.edits { found.append(.editsFiles) }
         if line.opensShell { found.append(.rootShell) }
+        if !line.assigned.isEmpty { found.append(.assignments(line.assigned)) }
         var hidden: [Unicode.Scalar] = []
         var unusual: [Unicode.Scalar] = []
+        var seen: Set<Unicode.Scalar> = []
         for text in arguments + environment.map(\.value) + [folder, parent, terminal, user, host] {
             let visible = VisibleText(text)
-            hidden += visible.hidden.filter { !hidden.contains($0) }
-            unusual += visible.unusual.filter { !unusual.contains($0) }
+            hidden += visible.hidden.filter { seen.insert($0).inserted }
+            unusual += visible.unusual.filter { seen.insert($0).inserted }
         }
         if !hidden.isEmpty { found.append(.hiddenCharacters(hidden)) }
         if !unusual.isEmpty { found.append(.unusualCharacters(unusual)) }
-        // A variable that is set and empty carries nothing.
-        let set = environment.filter { !$0.value.isEmpty }.map(\.name)
+        // One that is set and empty carries nothing, unless the Mac had no room
+        // left for its value: it then sends an empty one.
+        let set = environment.filter { !$0.value.isEmpty || isTruncated }.map(\.name)
         if !set.isEmpty { found.append(.environment(set)) }
         return found
     }

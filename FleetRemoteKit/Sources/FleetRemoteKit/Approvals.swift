@@ -37,7 +37,11 @@ public struct Approver: Hashable, Sendable, Identifiable {
     public let added: Date?
     public var id: String { name }
 
+    /// Room for a few hundred. A person looks through this list.
+    private static let longestList = 65_536
+
     static func list(from data: Data) throws(ApprovalRefusal) -> [Approver] {
+        guard data.count <= longestList else { throw .malformed("the list of approvers is too long") }
         let document: StrictJSON.Value
         do throws(StrictJSON.Malformed) { document = try StrictJSON.parse(data) } catch { throw .malformed(error.reason) }
         guard let items = document.array else { throw .malformed("it is not a list") }

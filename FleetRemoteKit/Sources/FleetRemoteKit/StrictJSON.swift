@@ -88,6 +88,7 @@ struct StrictJSON {
             let name = try string()
             // Every name in the contract is plain ASCII. Others could compare
             // as equal to one without being the same bytes.
+            guard members.count < 64 else { throw Malformed(reason: "it has too many fields") }
             guard name.utf8.allSatisfy({ (0x20..<0x7F).contains($0) }) else {
                 throw Malformed(reason: "a field has a name it cannot have")
             }

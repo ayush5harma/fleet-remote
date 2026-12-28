@@ -64,6 +64,31 @@ private func request(_ arguments: [String]) throws -> ApprovalRequest {
         #expect(message == Data("fleet-approve-v1\n\(id)\n\(vector.hash)\napprove\n".utf8))
     }
 
+    /// Once the Mac runs out of room it sends the variables that are left with
+    /// nothing in them.
+    @Test func aCutVariableIsNoEmptyOne() throws {
+        let cut = plain(#""env":{"PATH":"/opt/homebrew/bin:/usr/bin:/bin"},"#, #""env":{"HOME":"/tmp/x","EDITOR":"","PATH":""},"truncated":true,"#)
+        #expect(try ApprovalRequest(bytes: cut).warnings == [.truncated, .environment(["HOME", "EDITOR", "PATH"])])
+        let empty = plain(#""env":{"PATH":"/opt/homebrew/bin:/usr/bin:/bin"},"#, #""env":{"EDITOR":"","PATH":""},"#)
+        #expect(try ApprovalRequest(bytes: empty).warnings.isEmpty)
+    }
+
+    @Test func takesNoMoreThanTheModuleSends() throws {
+        let long = String(repeating: "x", count: 4000)
+        #expect(throws: ApprovalRefusal.malformed("its “cwd” is too long")) { try ApprovalRequest(bytes: plain("/srv/project", long)) }
+        #expect(throws: ApprovalRefusal.malformed("its “parent” is too long")) {
+            try ApprovalRequest(bytes: plain(#""parent":"bash""#, #""parent":"\#(long)""#))
+        }
+        #expect(throws: ApprovalRefusal.malformed("its command is too long")) { try request(["sudo", long, long, long, long]) }
+        #expect(try request(["sudo", long, long, long]).arguments.count == 4)
+        // Quick, however many fields there are.
+        let fields = (0..<5000).map { #""k\#($0)":1"# }.joined(separator: ",")
+        #expect(throws: ApprovalRefusal.malformed("it has too many fields")) { try ApprovalRequest(bytes: Data("{\(fields)}\n".utf8)) }
+        #expect(throws: ApprovalRefusal.malformed("the list of approvers is too long")) {
+            try Approver.list(from: Data(repeating: 0x20, count: 70_000))
+        }
+    }
+
     /// Two spellings of one request say the same and are not the same.
     @Test func neverSignsACopyOfItsOwn() throws {
         let other = try ApprovalRequest(bytes: plain("/usr/bin/true", #"\/usr\/bin\/\u0074rue"#))
@@ -233,6 +258,30 @@ extension ApprovalVectors.Vector {
     ])
     func knowsWhoItRunsAs(arguments: [String], user: String) throws {
         #expect(try request(arguments).runsAs == user)
+    }
+
+    @Test func namesWhatTheCommandLineSets() throws {
+        let line = ["sudo", "EDITOR=/tmp/x", "-n", "DYLD_INSERT_LIBRARIES=/tmp/y", "EDITOR=z", "visudo", "A=b"]
+        #expect(try request(line).warnings.contains(.assignments(["EDITOR", "DYLD_INSERT_LIBRARIES"])))
+        #expect(try request(["sudo", "env", "A=b"]).warnings.contains { if case .assignments = $0 { true } else { false } } == false)
+    }
+
+    @Test(arguments: [
+        ["sudo", "-e", "/etc/hosts"], ["sudo", "--edit", "/etc/hosts"], ["sudo", "-ne", "hosts"], ["sudoedit", "hosts"],
+        ["/tmp/xedit", "hosts"],
+    ])
+    func seesThatFilesAreEdited(arguments: [String]) throws {
+        let request = try request(arguments)
+        #expect(request.editsFiles && !request.isLookedUp)
+        #expect(request.warnings.contains(.editsFiles))
+        #expect(request.warnings.contains(.otherName("/tmp/xedit")) == (arguments[0] == "/tmp/xedit"))
+    }
+
+    @Test func seesAnotherName() throws {
+        #expect(try request(["true", "rm"]).warnings.contains(.otherName("true")))
+        #expect(try request(["", "rm"]).warnings.contains(.otherName("")))
+        #expect(try request(["edit", "rm"]).editsFiles == false)
+        #expect(try request(["/usr/bin/sudo", "sed", "-e", "x"]).warnings == [.environment(["PATH"])])
     }
 
     @Test func saysTheRest() throws {

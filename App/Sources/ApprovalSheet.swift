@@ -208,7 +208,7 @@ private struct RequestDetails: View {
     var body: some View {
         let warnings = request.warnings
         VStack(alignment: .leading, spacing: 20) {
-            Text(verbatim: "Run this as \(VisibleText(request.runsAs).flat)?")
+            Text(verbatim: "\(request.editsFiles ? "Edit this" : "Run this") as \(VisibleText(request.runsAs).flat)?")
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
             Warnings(warnings: warnings.filter { !$0.isAboutEnvironment })
@@ -222,12 +222,15 @@ private struct RequestDetails: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Out of room, the Mac sends what is left with nothing in it.
+    private var empty: String { request.isTruncated ? "⟨empty or cut⟩" : "⟨empty⟩" }
+
     private var command: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(request.isTruncated ? "Command, not all of it" : "Command")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            RequestText(words: request.arguments)
+            RequestText(words: request.arguments, emptyIs: empty)
                 .accessibilityIdentifier("approval-command")
                 .font(.body.monospaced())
                 .padding(14)
@@ -262,13 +265,13 @@ private struct RequestDetails: View {
             if let warning { Warnings(warnings: [warning], isLookedUp: request.isLookedUp) }
             if !request.environment.isEmpty {
                 VStack(alignment: .leading, spacing: 14) {
-                    ForEach(request.environment, id: \.name) { Fact(title: $0.name, value: $0.value, isCode: true) }
+                    ForEach(request.environment, id: \.name) { Fact(title: $0.name, value: $0.value, isCode: true, emptyIs: empty) }
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
             } else {
-                Text("HOME is the account's own, and EDITOR, VISUAL, SUDO_EDITOR and PATH are not set.")
+                Text("Whoever ran sudo had none of EDITOR, VISUAL, SUDO_EDITOR and PATH set, and no HOME but the account's own.")
                     .foregroundStyle(.secondary)
             }
         }
@@ -279,6 +282,7 @@ private struct Fact: View {
     let title: String
     let value: String
     var isCode = false
+    var emptyIs = "⟨empty⟩"
 
     private var name: some View {
         Text(verbatim: title)
@@ -292,11 +296,11 @@ private struct Fact: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 name
                 Spacer(minLength: 0)
-                RequestText(value).font(.callout.monospaced())
+                RequestText(value, emptyIs: emptyIs).font(.callout.monospaced())
             }
             VStack(alignment: .leading, spacing: 3) {
                 name
-                RequestText(value).font(.callout.monospaced())
+                RequestText(value, emptyIs: emptyIs).font(.callout.monospaced())
             }
         }
         .accessibilityElement(children: .combine)
@@ -311,24 +315,24 @@ private struct RequestText: View {
     private let spoken: String
 
     /// One value. Empty ones are named.
-    init(_ value: String) {
+    init(_ value: String, emptyIs empty: String) {
         let visible = VisibleText(value)
-        text = value.isEmpty ? Self.mark("⟨empty⟩") : Self.draw(visible)
-        spoken = value.isEmpty ? "empty" : Self.speak(visible)
+        text = value.isEmpty ? Self.mark(empty) : Self.draw(visible)
+        spoken = value.isEmpty ? empty : Self.speak(visible)
     }
 
     /// A command. Each word has a ground of its own, and a space inside one is
     /// drawn, so that two words never look like one or one like two.
-    init(words: [String]) {
+    init(words: [String], emptyIs empty: String) {
         var whole = AttributedString()
         var parts: [String] = []
         for (index, word) in words.enumerated() {
             if index > 0 { whole += AttributedString("  ") }
             let visible = VisibleText(word, marking: .all)
-            var piece = word.isEmpty ? Self.mark("⟨empty⟩") : Self.draw(visible)
+            var piece = word.isEmpty ? Self.mark(empty) : Self.draw(visible)
             piece.backgroundColor = Color(.terminalText).opacity(0.14)
             whole += piece
-            parts.append(word.isEmpty ? "empty" : Self.speak(VisibleText(word)))
+            parts.append(word.isEmpty ? empty : Self.speak(VisibleText(word)))
         }
         text = whole
         spoken = parts.joined(separator: ", ")
@@ -390,6 +394,9 @@ extension ApprovalWarning {
         case .hiddenVariables: "Passes on variables you cannot see"
         case .unknownOption: "Has an option of sudo this app does not know"
         case .rootShell: "Opens a shell"
+        case .editsFiles: "Edits files"
+        case .otherName: "Was not started as sudo"
+        case .assignments: "Sets variables for the command"
         case .hiddenCharacters: "Has characters that hide"
         case .unusualCharacters: "Has unusual characters"
         case .environment: "These variables can change what it does"
@@ -399,13 +406,19 @@ extension ApprovalWarning {
     fileprivate func detail(isLookedUp: Bool) -> String {
         switch self {
         case .truncated:
-            return "The command or its variables were too long, and the Mac cut them. The rest is not here. If you do not know what it is, deny it and look at the Mac."
+            return "The command or its variables were too long, and the Mac cut them. What is missing can also say who it runs as. If you do not know what it is, deny it and look at the Mac."
         case .hiddenVariables(let option):
             return "\(VisibleText(option).flat) gives the command the caller's variables. The Mac does not send them, and they can change what runs."
         case .unknownOption(let option):
             return "\(VisibleText(option).flat) may change who it runs as or what it is given. Read the command itself."
         case .rootShell:
             return "Everything typed in that shell runs without asking you again."
+        case .editsFiles:
+            return "The words after the options are files. The editor of whoever ran sudo changes them, and they are written back with these rights. You do not see the changes."
+        case .otherName(let name):
+            return "The first word is a name its caller made up: \(name.isEmpty ? "an empty one" : VisibleText(name).flat). It is sudo that asks, whatever it is called."
+        case .assignments(let names):
+            return "\(names.map { VisibleText($0).flat }.formatted(.list(type: .and))): written into the command below, and passed on to what runs. They can change what it does."
         case .hiddenCharacters(let characters):
             return "They would not show, or would move the text around them, so they are named in ⟨ ⟩: \(Self.list(characters))."
         case .unusualCharacters(let characters):

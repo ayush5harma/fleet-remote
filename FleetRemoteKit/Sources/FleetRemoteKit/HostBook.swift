@@ -104,7 +104,9 @@ public struct HostBook: Sendable {
     public func nameInApprovals(of id: RemoteHost.ID) -> String? {
         guard let host = hosts.first(where: { $0.id == id }) else { return nil }
         let shared = hosts.contains {
-            $0.id != id && $0.ownName == host.ownName && Set($0.pinnedKeys).isDisjoint(with: host.pinnedKeys)
+            // All keys: a link can list a stranger's own beside one of another
+            // machine, whose keys are public.
+            $0.id != id && $0.ownName == host.ownName && Set($0.pinnedKeys) != Set(host.pinnedKeys)
         }
         return shared ? nil : host.ownName
     }
