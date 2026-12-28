@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- iPad: the terminal is no longer empty after a narrow window was made wide
+  while a session was open.
+
 ## 0.2.0 (2026-12-28)
 
 - A pane opens full screen, even when its window is split. A bar above the

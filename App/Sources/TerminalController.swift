@@ -38,6 +38,7 @@ final class TerminalController {
     /// Kept here and not in the SwiftUI view, so that the screen's contents
     /// survive a change between the narrow and the wide layout.
     @ObservationIgnored let view: AskingTerminalView
+    @ObservationIgnored let places = NSHashTable<UIView>.weakObjects()
 
     @ObservationIgnored private var relay: TerminalRelay?
     @ObservationIgnored private var loop: Task<Void, Never>?
