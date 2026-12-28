@@ -71,3 +71,29 @@ enum TerminalAppearance: String, CaseIterable {
 
     var scheme: ColorScheme? { self == .dark ? .dark : nil }
 }
+
+/// Put in a list row's background, takes the focus ring off the row's cell.
+/// Around a background of one's own the ring is square, a second outline around
+/// the rounded one, and the selection follows the keyboard, so the fill already
+/// says where it is. focusEffectDisabled() left the ring on a freshly erased
+/// iPad simulator (iPadOS 27), so the cell is asked itself.
+struct NoCellFocusRing: UIViewRepresentable {
+    final class Probe: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            setNeedsLayout()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            var view = superview
+            while let current = view, !(current is UICollectionViewCell) { view = current.superview }
+            view?.focusEffect = nil
+        }
+    }
+
+    func makeUIView(context: Context) -> Probe { Probe() }
+
+    // A cell is configured anew when its row changes.
+    func updateUIView(_ view: Probe, context: Context) { view.setNeedsLayout() }
+}
