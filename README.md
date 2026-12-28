@@ -74,6 +74,9 @@ The same command lists the keys with `list` and removes one with `remove my-phon
 Good to know:
 
 - The app listens only while it is on the screen. A Mac asks one device at a time. If it does not let this one listen, the screen behind the shield says why and what to do: approval is turned off there, something else is listening, or this key is not enrolled. If a Mac that had the key says that it is gone, look there in a root shell (`sudo -i`, then `ls /var/db/fleet-approve/approvers`) before you enroll it again.
+- Several can wait, from several Macs. The app shows one at a time and says which it is, such as 2 of 3; the list button shows them all, the soonest to expire first. Each needs its own Face ID, and a new one never takes the place of the one you are reading.
+- Above the command stands who asks, such as "Claude Code, session hub", and what that session says the command is for. Both are its own words, in a dashed frame. They help you find the session and prove nothing: decide by the command.
+- If you stop a `sudo` at the Mac, the phone says that it is no longer waiting and takes the buttons away.
 - `sudo -e` is shown as editing files, not as running a command. Under any other name than `sudo`, such as `sudoedit`, the Mac does not ask a phone at all.
 - Read before you approve. The app warns when the Mac cut the command, when variables are passed on that you cannot see, when the command line sets some itself, when the command is a shell or `su`, and when the text holds characters that hide or imitate others. With more than 200 that hide, it refuses the request. **Approve** works only after you have scrolled to the end.
 - One approval is for one `sudo`. Only a Mac with fleet's `sudoRemembers` turned on also lets the next ones in that terminal through, for five minutes.
@@ -122,7 +125,7 @@ Version 0.3.0, on 28 December 2026, against one Mac with fleet's `phone-access`,
 
 **Only in the simulator:** attaching again after the network drops, and the terminal at every text size with the keyboard up, which must not end tmux.
 
-**Approving sudo** has been seen only in the simulator, against a stand-in for the Mac, with Face ID simulated. The simulator cannot make a key that is bound to a face, so the real key, and what iOS says after a change of Face ID, are untested. The answers were checked by the code of the Mac's own module, but no real `sudo` has been approved.
+**Approving sudo:** one real `sudo` was approved with Face ID on an iPhone. All the rest, such as several requests, one that is stopped at the Mac and how listening goes on, has been seen only in the simulator with Face ID simulated, against stand-ins for the Mac and against the code of its own module. What iOS says after a change of Face ID is untested.
 
 **Only in automated tests:** a changed host key, and a host without `phone-access`.
 

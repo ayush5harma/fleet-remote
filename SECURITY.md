@@ -54,7 +54,14 @@ guaranteed response time.
   caller's editor changes in them. Under another name than its own, such as
   through a link called `sudoedit`, `sudo` can edit files without its command
   line saying so, and fleet asks no phone then.
-  What is shown is the command, not the file that will run: read fleet's
+- **Who asks.** The names of the session, and its words about what the command is
+  for, are outside the signature. The Mac looks them up as your user, so any
+  program of yours can choose them. The app frames them apart from the request,
+  names their hidden characters too, and never shows them in place of the
+  command. The line with which the Mac says that a request is gone can only take
+  one away.
+- **What it cannot show.** You see the command, not the file that will run. Read
+  fleet's
   [phone approval](https://github.com/ayush5harma/fleet/blob/main/docs/phone-approval.md)
   before you rely on it.
 - **What the Mac says about keys.** The app hears from your account on the Mac

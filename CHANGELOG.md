@@ -7,6 +7,11 @@
   can mislead. A page for each Mac turns it off, enrolls this device's key, has
   you compare it in a root shell and lists who else can approve. It covers `sudo`
   only.
+- Several requests wait in a list, the soonest to expire first, and each needs its
+  own Face ID. The one you read stays where it is.
+- A request says which session asks and, in that session's words, what for, apart
+  from what you approve.
+- A request that was stopped at the Mac says so and loses its buttons.
 
 ## 0.3.0 (2026-12-28)
 

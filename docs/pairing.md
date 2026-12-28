@@ -4,7 +4,7 @@ This is the contract with [fleet](https://github.com/ayush5harma/fleet)'s
 [`phone-access`](https://github.com/ayush5harma/fleet/blob/main/docs/phone-access.md)
 command, in its version of 2026-12-28. In the code the contract lives in
 `PairingLink.swift`, `HostContract.swift` and, for approving `sudo`,
-`ApprovalRequest.swift` and `Approvals.swift`.
+`ApprovalRequest.swift`, `Approvals.swift` and `ApprovalQueue.swift`.
 
 To run the package's tests against the real command instead of the stand-in,
 give the path of its script. It is pointed at a throwaway tmux server:
@@ -142,10 +142,21 @@ there, and only while the app is on the screen.
    turns it off or the connection ends. After 40 seconds without a line the app
    takes it for dead and starts it again. A device that has no such key yet leaves
    `--key` out and ends the input at once, only to learn whether the Mac asks
-   phones at all.
+   phones at all. Beside heartbeats and requests it prints two lines that only
+   inform, and that no signature covers:
+   - `{"gone":"<id>"}` when nothing waits for that answer any more. The app takes
+     the request away, or says so if it is the one on the screen. While an answer
+     is on its way the line says nothing new, since that answer can be what ended
+     the request: then only the answer's own result counts.
+   - `{"about":"<id>","tool":"","session":"","pane":"","title":"","why":""}` with
+     the names of who asks and that session's own words about the command. Any of
+     them can be empty, and the line can come before the request, after it or
+     never.
 3. The answer goes to `phone-access approvals respond` on its input. It is sent
    once and never again by itself. Status 0 means that the answer is in place, not
-   that `sudo` took it, and the app says no more than that.
+   that `sudo` took it, and the app says no more than that. Where the Mac says
+   that no request with that id waits, or that it has expired, the app shows the
+   same as after `gone`.
 
 A watch that ends by itself is told by its status, never by its words:
 
@@ -153,9 +164,9 @@ A watch that ends by itself is told by its status, never by its words:
 | --- | --- |
 | 2, 127 | There is no such command: shows nothing about approving. On a Mac that had this device's key it says so, and tries again each minute |
 | 3 | Turned off at the Mac: says how to turn it on, and tries again each minute. Shows nothing if that Mac never asked this device |
-| 4 | Another device, or a program on the Mac, listens: says so and tries again every 20 seconds |
+| 4 | Another device, or a program on the Mac, listens: says so and tries again every 5 seconds for a minute, then every 20. At first it can be this device's own last watch, which sshd has not given up yet |
 | 5 | The key is not enrolled: shows the steps to enroll it. On a Mac that had it, it first has the user look at `/var/db/fleet-approve/approvers` in a root shell |
-| other | Shows what the Mac said, and tries again more and more slowly |
+| other | Shows what the Mac said, and tries again more and more slowly. After a lost connection to a Mac that has this device's key, every 10 seconds at most |
 
 Rules where the protocol leaves room:
 
@@ -168,8 +179,9 @@ Rules where the protocol leaves room:
   typed in under another name than its own does not keep others from using that
   name.
 - **Time.** `expires` is compared with the Mac's clock, as its heartbeats tell it.
+  Each request says itself how long it waits.
 - **Form.** The app accepts exactly the fields of version 1 in their order, each
-  once, and none longer than three times what the module takes in, which is what
+  once, with or without `pid`, and none longer than three times what the module takes in, which is what
   bytes that are no text can grow to. Anything else is refused, and can only be
   denied.
 - **Hidden characters.** A request with more than 200 of them, counted over all
@@ -180,8 +192,14 @@ Rules where the protocol leaves room:
   once the user says that they compared it.
 - **Cut requests.** Where `truncated` is set, an empty value is shown as "empty or
   cut", because the module sends what it has no room for as empty.
+- **Lines of another kind** are ignored, so that a newer Mac can add some. What is
+  no JSON object, or a request in another form, ends the watch, because an app
+  that says it listens and understands nothing would be worse.
+- **Several requests.** They are listed with the soonest to expire first. The one
+  on the screen stays there until it is answered or closed, whatever comes. Each
+  needs its own Face ID.
 - **More than eight** waiting requests of one Mac are not shown; its module allows
-  four.
+  no more.
 
 To have the Mac's own code judge the app's answers, compile its test harness and
 give its path:
