@@ -12,7 +12,7 @@
       "bundleIdentifier": "io.github.ayush5harma.FleetRemote",
       "developerName": "Fleet Remote contributors",
       "subtitle": "Your Mac's tmux sessions, from an iPhone or iPad",
-      "localizedDescription": "See every tmux session on your Macs, see which one is waiting for you, and attach to it over SSH on your private network. Made for coding agents that run while you are away from the desk. Open source, MIT licence: https://github.com/ayush5harma/fleet-remote",
+      "localizedDescription": "See the tmux sessions of all your Macs in one list, the ones that need you first. See what a waiting one asks and answer it with one tap, or attach to it over SSH on your private network. Approve a waiting sudo with Face ID where the Mac is set up for it. Made for coding agents that run while you are away from the desk. Open source, MIT licence: https://github.com/ayush5harma/fleet-remote",
       "iconURL": "https://raw.githubusercontent.com/ayush5harma/fleet-remote/main/docs/app-icon.png",
       "tintColor": "#0A7552",
       "category": "developer",

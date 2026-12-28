@@ -12,11 +12,12 @@ This is early software: one real iPhone, one real iPad and one real Mac, over Ta
 
 | Sessions | One pane | All panes | A message |
 | --- | --- | --- | --- |
-| <img src="docs/screenshots/iphone-sessions.png" width="190" alt="A list of sessions; the one that needs you is first, in its own section"> | <img src="docs/screenshots/iphone-pane.png" width="190" alt="One pane filling the screen, with the pane bar, one-tap answers, keys and message field below it"> | <img src="docs/screenshots/iphone-all-panes.png" width="190" alt="The same window zoomed out to its four panes"> | <img src="docs/screenshots/iphone-message.png" width="190" alt="A message being written in a text field above the keyboard"> |
+| <img src="docs/screenshots/iphone-sessions.png" width="190" alt="The sessions of every Mac; the ones that need you are first, each with its question and one-tap answers"> | <img src="docs/screenshots/iphone-pane.png" width="190" alt="One pane filling the screen, with the strip of panes, one-tap answers and the message field below it"> | <img src="docs/screenshots/iphone-all-panes.png" width="190" alt="The same window zoomed out to its four panes"> | <img src="docs/screenshots/iphone-message.png" width="190" alt="A message being written in a text field above the keyboard"> |
 
 ## What it does
 
 - Lists the tmux sessions of all your Macs on one screen, the ones that need you first, then working, then done, each with how long ago it last printed.
+- Shows how far a working agent is when its pane title carries its plan, such as `4/6 Run tests`: a bar and **4 of 6** under its name.
 - Shows what a waiting session asks right there, and answers it with one tap: 1, 2, 3, y, n or esc. Nothing is sent if its screen changed in the meantime.
 - Opens one full screen, even when its window is split. A strip shows every pane's state; one tap moves to another or shows them all, and one more leads to the next session that waits, on any Mac.
 - Takes a message in a normal text field, with autocorrection, dictation and several lines, and types it into the pane. Or switch to raw keys, where every key goes straight to the terminal.
@@ -39,7 +40,9 @@ A Mac set up by [fleet](https://github.com/ayush5harma/fleet) adds pairing by QR
 
 ## Set up a host
 
-1. In the app, tap **+** and **Copy This Device's Key** (the **More** menu on the first screen has it too).
+With no Mac saved, the first screen is both steps of pairing: **Copy This Device's Key**, then **Scan the Code** or **Paste a Link or Type It In**. Later the same steps are behind **+**.
+
+1. In the app, tap **Copy This Device's Key** (the **More** menu has it too).
 2. On the host, add it as one line to `~/.ssh/authorized_keys`. With fleet, run `phone-access add-key`, paste it and do the step it prints.
 3. Back in **+**, scan the code that `phone-access pair` shows, paste its link, or open **Type It In** for the address, user and port.
 4. If you typed it, the app shows the host's key and asks if you trust it. Compare it with the host:
@@ -112,27 +115,25 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 
 ## What was tested
 
-Version 0.4.0, on 28 and 29 December 2026, against one Mac with fleet's `phone-access`, over Tailscale and with shells in the panes.
+Version 0.5.0, on 29 December 2026.
 
-**On a real iPad:**
+**On a real iPad**, with the build before the released one, which differs from it by one line of the list's subtitle. Against one Mac with fleet's `phone-access`, over Tailscale, with throwaway shells that asked numbered questions:
 
-- updating from 0.3.0: the paired Mac and the device's key stay
-- the list with what needs you first, zooming out and in, the next and previous pane, a message, the quick replies, the keys and typing straight into the terminal
-- all four orientations, with the keyboard down and up
-- the page for approving `sudo`, up to making a key
-- the Mac's layout coming back after going to another app
+- updating from 0.4.0: the paired Mac and the device's key stay
+- the sessions that need you first, each with its question and answers; an answer reached its pane once, and one whose screen had just changed was not sent
+- the strip of panes and zoom with three panes, the next waiting session, a message with the keyboard up and down
+- all four orientations, a floating narrow window made wide again, and coming back from another app
+- the page for approving `sudo`, opened and not changed
 
-**On a real iPhone:** approving real `sudo` commands with Face ID, also two that waited at the same time. That was a build from just before the new layout, which is installed there and has not been tried.
+**Only in the simulator:**
 
-**On both with 0.3.0, not again since:** light and dark, every orientation of the iPhone, a narrow iPad window made wide again with a session open, and the Mac's layout coming back after going back or closing the app.
-
-**With 0.1.0 or 0.2.0, not again since:** pairing, by the code on the iPhone and by a link on the iPad, and on the iPhone the screen for a key the Mac does not accept yet.
-
-**Only in the simulator:** attaching again after the network drops, the terminal at every text size with the keyboard up, which must not end tmux, and iPhone Duo. Of approving `sudo`, with Face ID simulated: requests from two Macs, one that is stopped at the Mac, how listening goes on, and answers checked by the code of fleet's own module.
+- approving `sudo` on the new sheet and list, with Face ID simulated and a stand-in for the Mac: single requests, and several at once from two Macs
+- on an iPhone: pairing by hand and by link, typing, pasting, attaching again after the network drops, answering from the list
+- the first screen with no Mac saved
 
 **Only in automated tests:** a changed host key, and a host without `phone-access`.
 
-**Not at all:** iPhone Duo folded half open, since the simulator refuses to move the hinge from a test and no such device was at hand. What iOS says after a change of Face ID, NetBird from device to device, dictation, a hardware keyboard, and a Linux host. Messages were sent to shells, not yet to a running Claude Code.
+**Not with 0.5.0:** a real `sudo` approved with Face ID (last done on a real iPhone with a 0.4.0 build from just before its new layout), pairing by the camera (last with 0.1.0 and 0.2.0), every orientation of the iPhone and the terminal at every text size, the walkthrough to its end on a simulated iPad, approving against fleet's own code, iPhone Duo on hardware, dictation, a hardware keyboard, NetBird from device to device, a Linux host, and a message to a running Claude Code.
 
 ## More
 

@@ -67,6 +67,9 @@ The app runs `phone-access sessions --json` and reads:
 - Titles must be the real text. tmux doubles every backslash in names and
   titles (seen in 3.8), and without a UTF-8 locale it replaces other characters
   with `_`. An SSH command usually has no locale, so call `tmux -u`.
+- A title that starts with a plan's step, such as `4/6 Run tests`, is shown as
+  the step's name with a bar and "4 of 6". The numbers also count after a
+  progress bar or a separator, and nowhere else.
 - tmux titles a pane nobody named after the machine. The app treats a title equal
   to `host`, with or without `.local`, as no title.
 

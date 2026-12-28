@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## 0.5.0 (2026-12-29)
 
 - The first screen is one list of the sessions on every Mac: the ones that need
   you, then working, then the rest, and the Macs last.
@@ -14,6 +14,8 @@
   list of waiting ones, which now says when a request has a warning. What is
   signed and how it is approved are unchanged.
 - The first run is one screen with both steps of pairing.
+- An agent's plan, read from its pane title, shows as a bar and "4 of 6" on the
+  first screen.
 - On iPad the Mac's page, with the shield for approvals, opens from its entry
   under Macs, and a Mac is removed by touching and holding it.
 
