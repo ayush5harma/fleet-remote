@@ -27,6 +27,16 @@
       },
       "versions": [
         {
+          "version": "0.5.0",
+          "buildVersion": "8",
+          "size": 5220493,
+          "sha256": "35482b57253cf296108f788c57b3ec7eafff2cc7c8d9106febb1db9f1c9d29ac",
+          "minOSVersion": "26.0",
+          "date": "2026-12-28T22:55:31Z",
+          "downloadURL": "https://github.com/ayush5harma/fleet-remote/releases/download/v0.5.0/Fleet-Remote-0.5.0.ipa",
+          "localizedDescription": "One list of the sessions of every Mac, the ones that need you first, each with what it asks and one-tap answers. A strip of panes and a next waiting session. A new look for approving sudo. First run on one screen. Nothing changes on the Mac."
+        },
+        {
           "version": "0.4.0",
           "buildVersion": "6",
           "size": 5107102,
