@@ -3,11 +3,20 @@
 # checks in tmux that the typing arrived. Boots the simulator only if needed and
 # shuts it down again.
 #
-#   scripts/ui-test.sh SIMULATOR_UDID [SCREENSHOT_DIR]
+#   scripts/ui-test.sh SIMULATOR_UDID [SCREENSHOT_DIR] [walk|sizes]
+#
+# `sizes` opens a terminal at every text size with the keyboard up, held both
+# ways, and in the smallest iPad window, and checks that tmux outlives it.
+# TEXT_SIZES="L,AccessibilityXXXL" makes it a shorter list.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 device=${1:?a simulator UDID, see: xcrun simctl list devices available}
 shots=${2:-build/screenshots}
+case ${3:-walk} in
+walk) test=testPairAttachTypeAndReconnect ;;
+sizes) test=testNoTextSizeEndsTheServer ;;
+*) echo "walk or sizes?" >&2; exit 2 ;;
+esac
 mkdir -p "$shots"
 shots=$(cd "$shots" && pwd)
 
@@ -58,6 +67,7 @@ agent "Approve the release plan?" needs-you '\033[1mRelease 2.4\033[0m\n\n  \033
 release=$pane
 agent "Translate the strings" working '\033[1mTranslate the strings\033[0m\n\n  de  148 of 148\n  fr   61 of 148\n\n'
 tm select-window -t work:shell
+server=$(tm display-message -p '#{pid} with #{session_windows} windows')
 
 # Plays the network failing: every connection dies and nothing listens for a
 # few seconds, then the same host is back.
@@ -66,7 +76,7 @@ tm select-window -t work:shell
     # The size the app asked for, and the one tmux draws for.
     if [ -f "$scratch/measure" ]; then
       asked=$(stty -f "$(tm list-clients -F '#{client_tty}' | head -1)" size)
-      echo "$asked, tmux $(tm list-clients -F '#{client_height} #{client_width}' | head -1)" >>"$scratch/sizes"
+      echo "$asked, tmux $(tm list-clients -F '#{client_height} #{client_width}' | head -1)" >>"$scratch/$(cat "$scratch/measure")"
       rm "$scratch/measure"
     fi
     sleep 0.3
@@ -87,16 +97,29 @@ xcrun simctl uninstall "$device" io.github.ayush5harma.FleetRemote 2>/dev/null |
 # The app's cursor blinks otherwise, and XCUITest waits a minute at every step
 # for an animation that never ends.
 xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
+# Typing counts as a hardware keyboard, and iOS then puts its own away. XCUITest
+# still says that one exists.
+xcrun simctl spawn "$device" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false
 xcrun simctl status_bar "$device" override --time 9:41 --batteryState charged --batteryLevel 100 || true
 
 # The walkthrough pastes this once and refuses, then pastes it and agrees.
 printf 'echo pasted-$((3*3))\necho second-$((5*5))\n' | xcrun simctl pbcopy "$device"
 
+[ -z "${TEXT_SIZES:-}" ] || export TEST_RUNNER_TEXT_SIZES=$TEXT_SIZES
 status=0
 TEST_RUNNER_SCRATCH_DIR=$scratch TEST_RUNNER_SHOTS_DIR=$shots TEST_RUNNER_SCRATCH_PORT=$port \
   TEST_RUNNER_SCRATCH_USER=$(value user) TEST_RUNNER_SCRATCH_FINGERPRINT=$(value fingerprint) \
-  xcodebuild test -project FleetRemote.xcodeproj -scheme FleetRemote -destination "platform=iOS Simulator,id=$device" \
+  xcodebuild test -only-testing:FleetRemoteUITests/WalkthroughTests/$test -project FleetRemote.xcodeproj -scheme FleetRemote -destination "platform=iOS Simulator,id=$device" \
   -derivedDataPath build/dd -skipPackagePluginValidation ARCHS=arm64 >build/ui-test.log 2>&1 || status=$?
+
+if [ "$test" = testNoTextSizeEndsTheServer ]; then
+  now=$(tm display-message -p '#{pid} with #{session_windows} windows' 2>&1) || true
+  echo "the tmux server was $server and is $now"
+  [ "$now" = "$server" ] || status=1
+  grep -oE "crowded-.*: [0-9].*" build/ui-test.log || true
+  grep -E "error:|Test Case .*(passed|failed)|\*\* TEST" build/ui-test.log | sort -u || true
+  exit $status
+fi
 
 screen=$(tm capture-pane -p -S - -t "$release")
 for expected in composed-12 typed-42 after-49 again-64 cancelled-81 pasted-9 second-25; do
@@ -106,6 +129,7 @@ done
 echo "sizes: $(sort "$scratch/sizes" | uniq -c | tr -s ' ' | tr '\n' ';')"
 [ "$(wc -l <"$scratch/sizes")" -eq 8 ] && awk -F', tmux ' '$1 != $2 { bad = 1 } END { exit bad }' "$scratch/sizes" ||
   { echo "tmux drew for another size than the app's"; status=1; }
+[ ! -f "$scratch/widths" ] || echo "iPad wide, narrow, wide: $(tr '\n' ';' <"$scratch/widths")"
 # The app is gone by now, and nothing told the host to zoom out.
 layout=$(tm display-message -p -t "$release" '#{window_zoomed_flag} of #{window_panes} panes')
 echo "zoomed after the app ended: $layout"

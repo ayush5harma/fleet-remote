@@ -1,33 +1,41 @@
 import FleetRemoteKit
 import SwiftUI
 
-/// The first screen on iPhone.
+/// The first screen on iPhone: what waits for the user on any host, then the
+/// hosts.
 struct HostsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         List {
             UnreadableNotice()
-            ForEach(model.hosts) { host in
-                Button {
-                    model.openHost = host.id
-                } label: {
-                    HostRow(host: host)
+            WaitingSection(selectable: false)
+            Section {
+                ForEach(model.hosts) { host in
+                    Button {
+                        model.openHost = host.id
+                    } label: {
+                        HostRow(host: host)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("host-\(host.host.name)")
+                    .removable(host)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("host-\(host.host.name)")
-                .removable(host)
-                .task(id: host.generation) { await host.keepRefreshing() }
             }
         }
+        .keepsRefreshing(model.hosts)
         .refreshable { await refreshAll(model.hosts) }
         .overlay { if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } }
         .navigationTitle("Macs")
+        .background {
+            RefreshShortcut { await refreshAll(model.hosts) }
+            KeyShortcut()
+        }
         .toolbar { MainToolbar() }
     }
 }
 
-/// The iPad sidebar: each host with its sessions under it.
+/// The iPad sidebar: what waits, then each host with its other sessions.
 struct SidebarView: View {
     @Environment(AppModel.self) private var model
 
@@ -35,38 +43,122 @@ struct SidebarView: View {
         @Bindable var model = model
         List(selection: $model.openPane) {
             UnreadableNotice()
+            WaitingSection(selectable: true)
             ForEach(model.hosts) { host in
+                let panes = host.listing?.panes ?? []
+                // The section above leaves out a host that stopped answering.
+                let others = host.problem == nil ? panes.filter { $0.state != .needsYou } : panes
                 Section {
-                    ForEach(host.listing?.panes ?? []) { pane in
-                        PaneRow(pane: pane, showsState: host.listing?.source == .phoneAccess)
+                    // Above the old list, where it is in view.
+                    HostNotice(host: host, compact: true)
+                    ForEach(others) { pane in
+                        let open = model.openPane == host.route(to: pane)
+                        PaneRow(pane: pane, showsState: host.listing?.source == .phoneAccess, isOpen: open)
                             .tag(host.route(to: pane))
+                            .sidebarBackground(open: open)
                     }
-                    if host.problem == nil, host.listing?.panes.isEmpty != false {
-                        Text(host.listing == nil ? "Connecting" : "No sessions").foregroundStyle(.secondary)
+                    if host.problem == nil, others.isEmpty {
+                        Text(host.listing == nil ? "Connecting" : panes.isEmpty ? "No sessions" : "Nothing else is running")
+                            .foregroundStyle(.secondary)
                     }
-                    HostNotice(host: host)
                 } header: {
-                    HStack {
-                        Text(host.host.name)
-                        Spacer()
-                        NetworkBadge(network: host.network)
+                    VStack(alignment: .leading, spacing: 2) {
+                        // The colours by name: a sidebar header greys the
+                        // levels below them once more.
+                        Text(host.host.name).font(.headline).foregroundStyle(Color.primary)
+                        // A notice below says what is wrong.
+                        if host.problem == nil {
+                            Text(host.connection).font(.footnote).foregroundStyle(Color.secondary)
+                        }
                     }
+                    .textCase(nil)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isHeader)
                     .removable(host)
                 }
             }
         }
         .listStyle(.sidebar)
-        // On the list, because a section passes its modifiers to its rows: one
-        // loop would run for each of them.
-        .task(id: model.hosts.map { "\($0.id) \($0.generation)" }) {
-            await withTaskGroup(of: Void.self) { group in
-                for host in model.hosts { group.addTask { await host.keepRefreshing() } }
+        .keepsRefreshing(model.hosts)
+        .refreshable { await refreshAll(model.hosts) }
+        .navigationTitle("Macs")
+        .background {
+            RefreshShortcut { await refreshAll(model.hosts) }
+            KeyShortcut()
+        }
+        .toolbar { MainToolbar() }
+    }
+}
+
+/// The panes of every host that wait for the user.
+private struct WaitingSection: View {
+    @Environment(AppModel.self) private var model
+    let selectable: Bool
+
+    private struct Waiting: Identifiable {
+        let host: HostModel
+        let pane: RemotePane
+        var id: String { "\(host.id) \(pane.id)" }
+    }
+
+    var body: some View {
+        // A list that is old, because the host no longer answers, says nothing
+        // about what waits now.
+        let waiting = model.hosts.filter { $0.problem == nil }.flatMap { host in
+            host.waiting.map { Waiting(host: host, pane: $0) }
+        }
+        if !waiting.isEmpty {
+            Section {
+                ForEach(waiting) { item in
+                    let open = model.openPane == item.host.route(to: item.pane)
+                    let row = PaneRow(
+                        pane: item.pane, showsState: true,
+                        hostName: selectable && model.hosts.count == 1 ? nil : item.host.host.name,
+                        isOpen: selectable && open,
+                        // The sidebar's row is the pane's only one; the home
+                        // screen's is a second way to it.
+                        kind: selectable ? "pane" : "waiting")
+                    if selectable {
+                        row.tag(item.host.route(to: item.pane))
+                            .sidebarBackground(open: open)
+                    } else {
+                        Button {
+                            model.openPane = item.host.route(to: item.pane)
+                        } label: {
+                            row
+                        }
+                        .buttonStyle(.plain)
+                        .waitingBackground(true)
+                    }
+                }
+            } header: {
+                NeedsYouHeader(count: waiting.count)
             }
         }
-        .refreshable { await refreshAll(model.hosts) }
-        .overlay { if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } }
-        .navigationTitle("Fleet Remote")
-        .toolbar { MainToolbar() }
+    }
+}
+
+extension View {
+    /// The open pane's row, as a wash of the accent. The system's own fill is
+    /// the accent itself, on which no state's colour reads, and these rows did
+    /// not see backgroundProminence rise on it (iPadOS 27, cause not found).
+    fileprivate func sidebarBackground(open: Bool) -> some View {
+        listRowBackground(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(open ? Color(.openRow) : .clear)
+                .background(NoCellFocusRing()))
+    }
+}
+
+extension View {
+    /// One loop for each host, hung on the list: a row's own task ends when the
+    /// row scrolls away, and a section passes its modifiers to each row.
+    fileprivate func keepsRefreshing(_ hosts: [HostModel]) -> some View {
+        task(id: hosts.map { "\($0.id) \($0.generation)" }) {
+            await withTaskGroup(of: Void.self) { group in
+                for host in hosts { group.addTask { await host.keepRefreshing() } }
+            }
+        }
     }
 }
 
@@ -82,15 +174,31 @@ struct MainToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Button("This Device's Key", systemImage: "key") { model.sheet = .key }
+            Button("Add a Mac", systemImage: "plus") { model.sheet = .add }
+                .keyboardShortcut("n", modifiers: .command)
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button("Add a Mac", systemImage: "plus") { model.sheet = .add }
+            Menu("More", systemImage: "ellipsis") {
+                Button("This Device's Key", systemImage: "key") { model.sheet = .key }
+            }
+            .accessibilityIdentifier("main-more")
         }
     }
 }
 
-private struct NoHostsView: View {
+/// A shortcut inside a closed menu may not be there to press.
+private struct KeyShortcut: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button("Open Device Key") { model.sheet = .key }
+            .keyboardShortcut("k", modifiers: [.command, .shift])
+            .opacity(0)
+            .accessibilityHidden(true)
+    }
+}
+
+struct NoHostsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -102,7 +210,7 @@ private struct NoHostsView: View {
             } description: {
                 Text("They are still saved. This happens when the app starts while the device is locked. Nothing can be added until they are read.")
             } actions: {
-                Button("Try Again") { model.reloadIfNeeded() }.buttonStyle(.borderedProminent)
+                Button("Try Again") { model.reloadIfNeeded() }.buttonStyle(.prominent)
             }
         case .damaged:
             ContentUnavailableView {
@@ -110,7 +218,7 @@ private struct NoHostsView: View {
             } description: {
                 Text("The app will not write over it. With a new list you add each Mac again and compare its key again. A copy of the damaged file is kept.")
             } actions: {
-                Button("Start a New List") { model.setAsideUnreadable() }.buttonStyle(.borderedProminent)
+                Button("Start a New List") { model.setAsideUnreadable() }.buttonStyle(.prominent)
             }
         }
     }
@@ -119,9 +227,9 @@ private struct NoHostsView: View {
         ContentUnavailableView {
             Label("No Macs Yet", systemImage: "desktopcomputer")
         } description: {
-            Text("Add a Mac or Linux host that runs sshd and tmux, on a private network this device is on too.")
+            Text("Add a Mac that is on the same private network as this \(Device.name).")
         } actions: {
-            Button("Add a Mac") { model.sheet = .add }.buttonStyle(.borderedProminent)
+            Button("Add a Mac") { model.sheet = .add }.buttonStyle(.prominent)
         }
     }
 }
@@ -142,7 +250,11 @@ private struct UnreadableNotice: View {
                     ).font(.headline)
                     Text("The others are fine. If you add it again, compare its key as if it were new.")
                         .foregroundStyle(.secondary)
-                    Button("Remove From the List") { model.setAsideUnreadable() }.buttonStyle(.bordered)
+                    Button { model.setAsideUnreadable() } label: {
+                        Text("Remove From the List").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
                 }
                 .font(.subheadline)
                 .padding(.vertical, 4)
@@ -152,56 +264,46 @@ private struct UnreadableNotice: View {
 }
 
 private struct HostRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let host: HostModel
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "desktopcomputer")
-                .foregroundStyle(.tint)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            // Large text needs the width more than the picture.
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: "desktopcomputer")
+                    .font(.title2)
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 4) {
                 Text(host.host.name).font(.headline)
-                Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    if host.problem != nil {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    Text(summary).foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
             }
             Spacer(minLength: 8)
-            NetworkBadge(network: host.network)
             Image(systemName: "chevron.forward")
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
+        .padding(.vertical, 2)
         .contentShape(.rect)
     }
 
     private var summary: String {
-        switch host.problem {
-        case .confirmKey: return "New host: confirm its key"
-        case .keyNotAccepted: return "Does not know this device yet"
-        case .refused, .other: return "Not connected"
-        case nil: break
-        }
-        guard let panes = host.listing?.panes else { return "Connecting" }
-        let waiting = panes.count { $0.state == .needsYou }
+        guard host.problem == nil, let panes = host.listing?.panes else { return host.connection }
         let total = panes.count == 1 ? "1 session" : "\(panes.count) sessions"
-        return waiting == 0 ? total : "\(waiting) \(waiting == 1 ? "needs" : "need") you, \(total)"
-    }
-}
-
-/// The network the connection went over, once there is one.
-struct NetworkBadge: View {
-    let network: NetworkKind?
-
-    var body: some View {
-        if let network {
-            Label(network.label, systemImage: "network")
-                .labelStyle(.titleAndIcon)
-                .font(.caption2.weight(.medium))
-                .textCase(nil)
-                .fixedSize()
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(.quaternary, in: .capsule)
-                .accessibilityLabel("Connected over \(network.label)")
+        return switch host.network {
+        case .tailscale, .netbird: "\(total) · \(host.network?.label ?? "")"
+        default: total
         }
     }
 }
@@ -223,7 +325,7 @@ private struct Removable: ViewModifier {
                 Button("Remove", role: .destructive) { model.remove(host.id) }
             } message: {
                 Text(
-                    "The app forgets this host and its key. Its sessions keep running, and this device's key stays in its authorized_keys."
+                    "The app forgets this Mac and its key. Its sessions keep running, and this \(Device.name)'s key stays in its authorized_keys."
                 )
             }
     }

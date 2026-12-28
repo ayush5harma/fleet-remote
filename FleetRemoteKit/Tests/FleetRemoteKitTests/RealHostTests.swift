@@ -414,6 +414,37 @@
             await client.disconnect()
         }
 
+        /// What a view goes through while it is laid out and turned. The server
+        /// that is asked afterwards has to be the one from before.
+        @Test func noWindowSizeEndsTheServer() async throws {
+            guard let scratch = try ScratchHost(phoneAccess: false) else { return }
+            let panes = try fourPanes(scratch)
+            try scratch.tmux("set-option", "-g", "pane-border-status", "top")
+            let server = try scratch.tmux("display-message", "-p", "#{pid}")
+            let client = scratch.client()
+            let terminal = try await client.attach(
+                to: panes[0], source: .tmux, fullScreen: true, size: TerminalSize(columns: 0, rows: 0))
+            func drawnFor(_ size: String) async throws -> Bool {
+                for _ in 0..<50 {
+                    if try scratch.tmux("list-clients", "-F", "#{client_width}x#{client_height}") == size + "\n" { return true }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                return false
+            }
+            #expect(try await drawnFor("2x3"))
+            for (columns, rows, told) in [(53, 0, "53x3"), (0, 40, "2x40"), (1, 1, "2x3"), (53, 1, "53x3"), (110, 4, "110x4"), (53, 40, "53x40")] {
+                try await terminal.resize(to: TerminalSize(columns: columns, rows: rows))
+                #expect(try await drawnFor(told))
+                try await terminal.send(Array("seq 1 60\r".utf8))
+                // Drawn anew at that size, with the panes zoomed and not.
+                _ = try await client.control(.showAll, pane: panes[0])
+                _ = try await client.control(.showOnly, pane: panes[0])
+                #expect(try scratch.tmux("display-message", "-p", "#{pid}") == server, "at \(told)")
+            }
+            await terminal.close()
+            await client.disconnect()
+        }
+
         /// Back again before the terminal has drawn.
         @Test func leavingAtOnceLeavesNothingZoomed() async throws {
             guard let scratch = try ScratchHost(phoneAccess: false) else { return }

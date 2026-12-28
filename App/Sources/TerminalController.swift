@@ -39,6 +39,7 @@ final class TerminalController {
     /// survive a change between the narrow and the wide layout.
     @ObservationIgnored let view: AskingTerminalView
     @ObservationIgnored let places = NSHashTable<UIView>.weakObjects()
+    @ObservationIgnored private var painted: [Bool] = []
 
     @ObservationIgnored private var relay: TerminalRelay?
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -47,7 +48,10 @@ final class TerminalController {
     @ObservationIgnored private var settling: Task<Void, Never>?
     @ObservationIgnored private var input: AsyncStream<Input>.Continuation?
     @ObservationIgnored private var size = TerminalSize(columns: 80, rows: 24)
-    @ObservationIgnored weak var composer: UITextView?
+    /// Every message field made. A change between the narrow and the wide layout
+    /// makes several, so the composer is the one that is on screen.
+    @ObservationIgnored let composers = NSHashTable<UITextView>.weakObjects()
+    var composer: UITextView? { composers.allObjects.first { $0.window != nil } }
     /// What the user wants to see, for when the terminal attaches again.
     @ObservationIgnored private var wantsFullScreen: Bool
     /// Counts the questions about the window, so that a slow answer to an old
@@ -70,10 +74,11 @@ final class TerminalController {
             Setting.inputMode(on: host.id, agent: $0)
         }
         view = AskingTerminalView(frame: .zero, font: .monospacedSystemFont(ofSize: Self.savedFontSize, weight: .regular))
-        view.nativeBackgroundColor = .black
-        view.nativeForegroundColor = UIColor(white: 0.92, alpha: 1)
-        view.overrideUserInterfaceStyle = .dark
-        view.keyboardAppearance = .dark
+        // A program's own colours were chosen for some other background: the
+        // view moves the ones that would not read.
+        view.minimumContrastRatio = 4.5
+        // The 256 colours as every terminal has them, not mixed from the 16.
+        view.ansi256PaletteStrategy = .xterm
         if UIAccessibility.isReduceMotionEnabled { view.setCursorStyle(.steadyBlock) }
         // The app has a key row of its own.
         view.inputAccessoryView = nil
@@ -83,8 +88,35 @@ final class TerminalController {
         let relay = TerminalRelay(controller: self)
         self.relay = relay
         view.terminalDelegate = relay
+        paint(dark: true, highContrast: false)
         NotificationCenter.default.addObserver(
             relay, selector: #selector(TerminalRelay.controlWasUsed), name: .terminalViewControlModifierReset, object: view)
+    }
+
+    /// Colours the terminal. The screen says which, and says it again when the
+    /// system's appearance or its contrast changes.
+    func paint(dark: Bool, highContrast: Bool) {
+        let look = [dark, highContrast]
+        guard look != painted else { return }
+        painted = look
+        let traits = UITraitCollection {
+            $0.userInterfaceStyle = dark ? .dark : .light
+            $0.accessibilityContrast = highContrast ? .high : .normal
+        }
+        func color(_ resource: ColorResource) -> UIColor { UIColor(resource: resource).resolvedColor(with: traits) }
+        view.overrideUserInterfaceStyle = traits.userInterfaceStyle
+        view.keyboardAppearance = dark ? .dark : .light
+        view.installColors(
+            (dark ? TerminalPalette.dark : TerminalPalette.light).colors.map { hex in
+                // 0...255 to 0...65535.
+                func part(_ shift: UInt32) -> UInt16 { UInt16(hex >> shift & 255) * 257 }
+                return SwiftTerm.Color(red: part(16), green: part(8), blue: part(0))
+            })
+        view.nativeForegroundColor = color(.terminalText)
+        // Not backgroundColor as well: the view then draws default cells black.
+        view.nativeBackgroundColor = color(.terminalGround)
+        view.caretColor = color(.accent)
+        view.selectedTextBackgroundColor = color(.accent).withAlphaComponent(0.35)
     }
 
     /// Called when the view has a size, so that tmux draws once and at the
@@ -196,7 +228,7 @@ final class TerminalController {
                 guard !Task.isCancelled else { return }
                 phase = .ended(
                     terminal.exitStatus == 0
-                        ? "The terminal was detached or its session ended." : "tmux could not open this pane. It may be gone.")
+                        ? "The terminal was detached or its session ended." : "This pane could not be opened. It may be gone.")
                 return
             } catch let failure as SSHFailure where failure.needsTheUser {
                 phase = .ended(failure.localizedDescription)
@@ -268,7 +300,7 @@ final class TerminalController {
             } catch HostClient.Failure.paneNotFound {
                 await look()
             } catch {
-                show("That did not reach the host. \(error.localizedDescription)")
+                show("That did not reach the Mac. \(error.localizedDescription)")
             }
         }
     }
@@ -383,16 +415,26 @@ final class TerminalController {
     private var isTyping: Bool { view.isFirstResponder || composer?.isFirstResponder == true }
 
     func startTyping() {
-        _ = inputMode == .keys ? view.becomeFirstResponder() : composer?.becomeFirstResponder()
+        if inputMode == .keys {
+            _ = view.becomeFirstResponder()
+        } else if let composer {
+            composer.becomeFirstResponder()
+        } else {
+            Task {
+                // The field exists only after the next layout.
+                for _ in 0..<10 where composer == nil { try? await Task.sleep(for: .milliseconds(20)) }
+                composer?.becomeFirstResponder()
+            }
+        }
     }
 
     func toggleKeyboard() {
-        if isTyping {
-            _ = view.resignFirstResponder()
-            composer?.resignFirstResponder()
-        } else {
-            startTyping()
-        }
+        if isTyping { closeKeyboard() } else { startTyping() }
+    }
+
+    func closeKeyboard() {
+        _ = view.resignFirstResponder()
+        composer?.resignFirstResponder()
     }
 
     func resized(columns: Int, rows: Int) {
@@ -445,10 +487,10 @@ final class TerminalController {
         switch HostCopy.decide(content, allowed: Setting.hostMayCopy.isOn) {
         case .copy(let text):
             UIPasteboard.general.string = text
-            show("The host copied text to this device's clipboard.")
+            show("The Mac copied text to this \(Device.name)'s clipboard.")
         case .notAllowed:
-            show("The host tried to copy text to this device. You can allow it in Terminal Options.")
-        case .tooLarge: show("The host tried to copy too much text to this device.")
+            show("The Mac tried to copy text to this \(Device.name). You can allow it in Terminal Options.")
+        case .tooLarge: show("The Mac tried to copy too much text to this \(Device.name).")
         case .notText: break
         }
     }
@@ -556,7 +598,10 @@ private final class TerminalRelay: NSObject, TerminalViewDelegate {
 
     @objc func controlWasUsed() { controller?.controlWasUsed() }
 
-    func send(source: TerminalView, data: ArraySlice<UInt8>) { controller?.send(Array(data)) }
+    func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        guard !TerminalReport.isSize(data) else { return }
+        controller?.send(Array(data))
+    }
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         controller?.resized(columns: newCols, rows: newRows)

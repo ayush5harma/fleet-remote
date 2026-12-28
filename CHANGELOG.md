@@ -1,9 +1,45 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-28)
 
+A redesign of every screen. Pairing, keys, pinned host keys and the question
+before a paste work as before.
+
+- Fixed: the app could end the tmux server, and every session in it. Asked by
+  tmux how big it was, the terminal answered one row when the keyboard and large
+  text left it that, and tmux 3.8 exits on it. 0.2.0 does this too. The app no
+  longer answers; tmux has the size from the connection, and that is never under
+  two columns by three rows.
+
+- One theme from the icon, with light, dark and increased-contrast colours. A
+  state has its own word and symbol as well as its colour. Green is for what can
+  be tapped, amber for what waits.
+- The app says Mac, not host.
+- What needs you comes first, on the home screen too, across all hosts. Rows say
+  how long ago the pane last printed, and a host says how it is connected.
+- The terminal has its own 16 colours, and keeps every text readable against
+  its background. It is dark by default; Terminal Options can make it follow the
+  system.
+- The pane bar moved to the bottom, with the quick replies, keys and message
+  field. It steps aside while the phone's keyboard is up, and Hide Controls puts
+  everything away to read.
+- A phone on its side shows one row over its keyboard, the message field or the
+  keys, so that Send stays in reach.
+- The pane's title is whole: Keyboard moved into More, and a button to put the
+  keyboard down is in the bar while it is up.
+- This Device's Key moved into a More menu.
+- Adding a Mac is two steps on one screen, and starts with copying this
+  device's key.
+- A new pane that needs you is felt, not only seen.
+- Keyboard shortcuts for panes, refresh, adding and options; hover on iPad.
+- Keys of 44 points, the most used first. While quick replies show they fold
+  behind one button, and your choice is kept.
+- Taller pane bar and send button, and lists that hold at accessibility text
+  sizes. A long press shows a bottom control large.
+- The pane switcher speaks what it shows, who is waiting too.
 - iPad: the terminal is no longer empty after a narrow window was made wide
-  while a session was open.
+  while a session was open, and the Keyboard button still closes the keyboard
+  there.
 
 ## 0.2.0 (2026-12-28)
 

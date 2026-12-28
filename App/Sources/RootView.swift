@@ -30,6 +30,8 @@ struct RootView: View {
         } message: {
             Text($0)
         }
+        // A new pane that waits is the one change worth a tap on the wrist.
+        .sensoryFeedback(trigger: waiting) { old, new in new.subtracting(old).isEmpty ? nil : .warning }
         .onChange(of: scenePhase) {
             switch scenePhase {
             case .active:
@@ -39,6 +41,10 @@ struct RootView: View {
             default: break
             }
         }
+    }
+
+    private var waiting: Set<String> {
+        Set(model.hosts.flatMap { host in host.waiting.map { "\(host.id) \($0.id)" } })
     }
 
     // MARK: iPhone: hosts, then sessions, then the terminal
@@ -96,10 +102,35 @@ struct RootView: View {
                 if let terminal = model.terminal {
                     TerminalScreen(controller: terminal).id(terminal.route)
                 } else {
-                    ContentUnavailableView(
-                        "No Session Open", systemImage: "rectangle.split.2x2",
-                        description: Text("Choose a session in the sidebar."))
+                    NothingOpen()
                 }
+            }
+        }
+    }
+}
+
+/// The detail column before a session is chosen. What waits is one click away.
+private struct NothingOpen: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        // With no Mac there is nothing in the sidebar to choose, and the sidebar
+        // may be shut.
+        if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } else { choose }
+    }
+
+    private var choose: some View {
+        let waiting = model.hosts.first { $0.problem == nil && !$0.waiting.isEmpty }
+        return ContentUnavailableView {
+            Label("No Session Open", systemImage: "sidebar.leading")
+        } description: {
+            // With no Mac reached, the sidebar says why, and offers nothing.
+            if model.hosts.contains(where: { $0.problem == nil }) { Text("Choose a session in the sidebar.") }
+        } actions: {
+            if let waiting, let pane = waiting.waiting.first {
+                Button("Open the One That Needs You") { model.openPane = waiting.route(to: pane) }
+                    .buttonStyle(.prominent)
+                    .keyboardShortcut(.return, modifiers: .command)
             }
         }
     }
