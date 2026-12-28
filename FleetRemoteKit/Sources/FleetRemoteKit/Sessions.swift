@@ -112,6 +112,10 @@ public struct RemotePane: Identifiable, Hashable, Sendable {
     public let planStep: PlanStep?
     /// The title without the plan's numbers and bar, which a row draws itself.
     public let displayTitle: String
+    /// What a row of the inbox is called, with the plan's step apart from it
+    /// where the title has both.
+    public let rowTitle: String
+    public let stepName: String?
 
     /// More than a row shows. Names and titles can be set to anything.
     static let longestText = 256
@@ -143,6 +147,11 @@ public struct RemotePane: Identifiable, Hashable, Sendable {
         displayTitle =
             [shown ?? self.title, self.windowName, self.sessionName]
             .map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? id
+        if let parts, !parts.rest.isEmpty, !parts.step.name.isEmpty {
+            (rowTitle, stepName) = (parts.rest, parts.step.name)
+        } else {
+            (rowTitle, stepName) = (displayTitle, nil)
+        }
     }
 
     /// tmux ids are `%` and digits. Anything else is never put in a command.

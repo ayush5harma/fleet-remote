@@ -59,11 +59,12 @@ struct StateSymbol: View {
 /// the host reports. For a pane that waits, that is about how long it has.
 struct LastOutput: View {
     let date: Date
+    var width: Duration.UnitsFormatStyle.UnitWidth = .narrow
 
     var body: some View {
         TimelineView(.periodic(from: date, by: 60)) { context in
             let seconds = max(context.date.timeIntervalSince(date), 0)
-            Text(seconds < 60 ? "now" : Self.ago(seconds, width: .narrow))
+            Text(seconds < 60 ? "now" : Self.ago(seconds, width: width))
                 .monospacedDigit()
                 .accessibilityLabel(seconds < 60 ? "active just now" : "last output \(Self.ago(seconds, width: .wide)) ago")
         }
@@ -83,30 +84,4 @@ enum TerminalAppearance: String, CaseIterable {
     static let key = "terminalAppearance"
 
     var scheme: ColorScheme? { self == .dark ? .dark : nil }
-}
-
-/// Put in a list row's background, takes the focus ring off the row's cell.
-/// Around a background of one's own the ring is square, a second outline around
-/// the rounded one, and the selection follows the keyboard, so the fill already
-/// says where it is. focusEffectDisabled() left the ring on a freshly erased
-/// iPad simulator (iPadOS 27), so the cell is asked itself.
-struct NoCellFocusRing: UIViewRepresentable {
-    final class Probe: UIView {
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            setNeedsLayout()
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            var view = superview
-            while let current = view, !(current is UICollectionViewCell) { view = current.superview }
-            view?.focusEffect = nil
-        }
-    }
-
-    func makeUIView(context: Context) -> Probe { Probe() }
-
-    // A cell is configured anew when its row changes.
-    func updateUIView(_ view: Probe, context: Context) { view.setNeedsLayout() }
 }

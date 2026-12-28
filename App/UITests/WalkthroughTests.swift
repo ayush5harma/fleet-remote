@@ -21,7 +21,8 @@ final class WalkthroughTests: XCTestCase {
     func testPairAttachTypeAndReconnect() throws {
         let scratch = URL(filePath: values["SCRATCH_DIR"]!)
         let pane = try pair()
-        XCTAssertTrue(pane.label.contains("Needs you"))
+        // A Mac's row says the state in its words, the sidebar's card beside them.
+        XCTAssertTrue(pane.label.contains("Needs you") || pane.value as? String == "Needs you")
         pause(1)
         save("sessions")
         pane.tap()
