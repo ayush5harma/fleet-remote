@@ -279,6 +279,10 @@ private final class NIOSSHConnection: SSHConnection {
         try await openSession(terminal: size, command: command)
     }
 
+    func start(_ command: String) async throws -> any SSHProcess {
+        try await openSession(terminal: nil, command: command)
+    }
+
     func close() async {
         try? await channel.close()
     }

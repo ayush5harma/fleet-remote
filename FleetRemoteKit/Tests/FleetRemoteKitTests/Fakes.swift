@@ -13,9 +13,9 @@ extension RemoteHost {
 
 final class FakeConnection: SSHConnection {
     typealias Answer = @Sendable (String) async throws -> CommandResult
-    private let state: Mutex<(answer: Answer, commands: [String], inputs: [[UInt8]?], closed: Bool)>
+    private let state: Mutex<(answer: Answer, processes: [FakeProcess], commands: [String], inputs: [[UInt8]?], closed: Bool)>
 
-    init(answer: @escaping Answer) { state = Mutex((answer, [], [], false)) }
+    init(processes: [FakeProcess] = [], answer: @escaping Answer) { state = Mutex((answer, processes, [], [], false)) }
 
     var commands: [String] { state.withLock { $0.commands } }
     var inputs: [[UInt8]?] { state.withLock { $0.inputs } }
@@ -36,12 +36,48 @@ final class FakeConnection: SSHConnection {
     func openTerminal(running command: String, size: TerminalSize) async throws -> any SSHTerminal {
         throw SSHFailure.requestRefused
     }
+    func start(_ command: String) async throws -> any SSHProcess {
+        let process = state.withLock { state in
+            state.commands.append(command)
+            return state.processes.isEmpty ? nil : state.processes.removeFirst()
+        }
+        guard let process else { throw SSHFailure.closed }
+        return process
+    }
     func close() async { state.withLock { $0.closed = true } }
+}
+
+/// A command that says what the test tells it to, and ends when it is told.
+final class FakeProcess: SSHProcess {
+    let output: TerminalOutput
+    private let sink: AsyncThrowingStream<[UInt8], any Error>.Continuation
+    private let state = Mutex<(status: Int?, errorText: String, closed: Bool)>((nil, "", false))
+
+    init() {
+        let (stream, sink) = AsyncThrowingStream<[UInt8], any Error>.makeStream()
+        self.sink = sink
+        output = TerminalOutput(stream: stream, consumed: { _ in })
+    }
+
+    var exitStatus: Int? { state.withLock { $0.status } }
+    var errorText: String { state.withLock { $0.errorText } }
+    var isClosed: Bool { state.withLock { $0.closed } }
+
+    func say(_ text: String) { sink.yield(Array(text.utf8)) }
+    func end(status: Int, errorText: String = "") {
+        state.withLock { ($0.status, $0.errorText) = (status, errorText) }
+        sink.finish()
+    }
+    func close() async {
+        state.withLock { $0.closed = true }
+        sink.finish()
+    }
 }
 
 final class FakeConnector: SSHConnector {
     private let queue: Mutex<[FakeConnection]>
     init(_ connections: FakeConnection...) { queue = Mutex(connections) }
+    init(_ connections: [FakeConnection]) { queue = Mutex(connections) }
 
     func connect(host: String, port: Int, user: String, pinned: [HostKeyFingerprint]) async throws
         -> any SSHConnection

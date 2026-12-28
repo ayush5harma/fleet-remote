@@ -99,6 +99,9 @@ public protocol SSHConnection: Sendable {
     /// - Parameter input: what the command reads, which then ends.
     func run(_ command: String, input: [UInt8]?) async throws -> CommandResult
     func openTerminal(running command: String, size: TerminalSize) async throws -> any SSHTerminal
+    /// A command without a terminal that goes on until it is closed. Its input
+    /// stays open for as long, and that is all it can learn from it.
+    func start(_ command: String) async throws -> any SSHProcess
     func close() async
 }
 
@@ -132,13 +135,18 @@ public struct TerminalOutput: AsyncSequence, Sendable {
     }
 }
 
-public protocol SSHTerminal: Sendable {
+public protocol SSHProcess: Sendable {
     /// One consumer. Ends when the command exits; throws when the connection
     /// was lost while it ran, which is what tells a detach from a drop.
     var output: TerminalOutput { get }
     /// `nil` until the command has exited.
     var exitStatus: Int? { get }
+    /// The beginning of what it wrote to standard error.
+    var errorText: String { get }
+    func close() async
+}
+
+public protocol SSHTerminal: SSHProcess {
     func send(_ bytes: [UInt8]) async throws
     func resize(to size: TerminalSize) async throws
-    func close() async
 }

@@ -192,6 +192,29 @@ public enum HostContract {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    // MARK: Approving sudo
+
+    /// What fleet's docs/phone-approval.md gives an app. A `phone-access` from
+    /// before it answers each with a usage error.
+    static let watchApprovals = shell("command -v phone-access >/dev/null 2>&1 || exit \(notFound); exec phone-access approvals watch --json")
+    static let answerApproval = shell("exec phone-access approvals respond")
+    static let listApprovers = shell("command -v phone-access >/dev/null 2>&1 || exit \(notFound); exec phone-access approver list --json")
+
+    /// Why a watch ended by itself, from what it said.
+    static func watchEnd(status: Int?, errorText: String) -> HostClient.WatchFailure {
+        // One status for all three, so the words have to tell them apart.
+        if errorText.contains("already listening") { return .elsewhere }
+        if status == notFound || status == 2 || errorText.contains("phone approval is not on") { return .notOffered }
+        return .ended(said(errorText))
+    }
+
+    /// What the command said, fit for one line on a screen.
+    static func said(_ errorText: String) -> String {
+        var text = errorText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("phone-access: ") { text.removeFirst("phone-access: ".count) }
+        return String(VisibleText(text).flat.prefix(300))
+    }
+
     // MARK: phone-access sessions --json
 
     public struct UnreadableListing: Error, Hashable, LocalizedError {
