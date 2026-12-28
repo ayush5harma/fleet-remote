@@ -1,0 +1,42 @@
+{
+  "name": "Fleet Remote",
+  "identifier": "io.github.ayush5harma.FleetRemote.source",
+  "subtitle": "Fleet Remote for iPhone and iPad",
+  "description": "The source for Fleet Remote. It lists one app. The IPA is unsigned: the app you install it with signs it with your own certificate, and offers each new version from this source.",
+  "website": "https://github.com/ayush5harma/fleet-remote",
+  "iconURL": "https://raw.githubusercontent.com/ayush5harma/fleet-remote/main/docs/app-icon.png",
+  "tintColor": "#0A7552",
+  "apps": [
+    {
+      "name": "Fleet Remote",
+      "bundleIdentifier": "io.github.ayush5harma.FleetRemote",
+      "developerName": "Fleet Remote contributors",
+      "subtitle": "Your Mac's tmux sessions, from an iPhone or iPad",
+      "localizedDescription": "See every tmux session on your Macs, see which one is waiting for you, and attach to it over SSH on your private network. Made for coding agents that run while you are away from the desk. Open source, MIT licence: https://github.com/ayush5harma/fleet-remote",
+      "iconURL": "https://raw.githubusercontent.com/ayush5harma/fleet-remote/main/docs/app-icon.png",
+      "tintColor": "#0A7552",
+      "category": "developer",
+      "screenshots": {
+        "iphone": [
+          "https://raw.githubusercontent.com/ayush5harma/fleet-remote/main/docs/screenshots/iphone-sessions.png",
+          "https://raw.githubusercontent.com/ayush5harma/fleet-remote/main/docs/screenshots/iphone-pane.png"
+        ],
+        "ipad": [
+          "https://raw.githubusercontent.com/ayush5harma/fleet-remote/main/docs/screenshots/ipad-terminal.png"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.3.0",
+          "buildVersion": "3",
+          "size": 4790073,
+          "sha256": "27d2b8e0156eb13dccc37ac8230bb060120f3b979d3ebde3e77f8b345accd155",
+          "minOSVersion": "26.0",
+          "date": "2026-12-28T14:26:35Z",
+          "downloadURL": "https://github.com/ayush5harma/fleet-remote/releases/download/v0.3.0/Fleet-Remote-0.3.0.ipa",
+          "localizedDescription": "Update from 0.2.0 now: with large text and the keyboard up, 0.2.0 can end tmux on your Mac with every session in it. Also new: a redesign of every screen, with what needs you first."
+        }
+      ]
+    }
+  ]
+}
