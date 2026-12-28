@@ -91,7 +91,7 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 
 **Only in the simulator:** attaching again after the network drops.
 
-**The 0.3.0 design** has been seen only in the simulator, on phones 375 and 402 points wide and an 11-inch iPad.
+**The 0.3.0 design** has been seen only in the simulator, on phones 375 and 402 points wide and an 11-inch iPad. The walkthrough includes making a narrow iPad window wide with a session open.
 
 **Only in automated tests:** a changed host key, and a host without `phone-access`.
 
