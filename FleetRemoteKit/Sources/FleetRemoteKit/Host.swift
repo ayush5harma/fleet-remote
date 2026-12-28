@@ -80,10 +80,15 @@ public struct RemoteHost: Identifiable, Hashable, Sendable, Codable {
     public var pinnedKeys: [HostKeyFingerprint]
     /// `tmux -L <name>`, for people who keep sessions on a socket of their own.
     public var tmuxSocket: String?
+    /// What the host calls itself, from the pairing code. `name` can differ:
+    /// two hosts of one name get a number here. Missing in lists saved before
+    /// the app could approve `sudo`.
+    public var pairedName: String?
 
     public init(
         id: UUID = UUID(), name: String, user: String, port: Int = 22,
-        addresses: [HostAddress], pinnedKeys: [HostKeyFingerprint] = [], tmuxSocket: String? = nil
+        addresses: [HostAddress], pinnedKeys: [HostKeyFingerprint] = [], tmuxSocket: String? = nil,
+        pairedName: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -92,6 +97,7 @@ public struct RemoteHost: Identifiable, Hashable, Sendable, Codable {
         self.addresses = addresses
         self.pinnedKeys = pinnedKeys
         self.tmuxSocket = tmuxSocket
+        self.pairedName = pairedName
     }
 
     public static func isValidUser(_ user: String) -> Bool {

@@ -3,11 +3,12 @@
 # checks in tmux that the typing arrived. Boots the simulator only if needed and
 # shuts it down again.
 #
-#   scripts/ui-test.sh SIMULATOR_UDID [SCREENSHOT_DIR] [walk|sizes]
+#   scripts/ui-test.sh SIMULATOR_UDID [SCREENSHOT_DIR] [walk|sizes|turns]
 #
 # `sizes` opens a terminal at every text size with the keyboard up, held both
 # ways, and in the smallest iPad window, and checks that tmux outlives it.
 # TEXT_SIZES="L,AccessibilityXXXL" makes it a shorter list.
+# `turns` turns the device with a session open and a message half written.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 device=${1:?a simulator UDID, see: xcrun simctl list devices available}
@@ -15,7 +16,8 @@ shots=${2:-build/screenshots}
 case ${3:-walk} in
 walk) test=testPairAttachTypeAndReconnect ;;
 sizes) test=testNoTextSizeEndsTheServer ;;
-*) echo "walk or sizes?" >&2; exit 2 ;;
+turns) test=testTurningKeepsTheSession ;;
+*) echo "walk, sizes or turns?" >&2; exit 2 ;;
 esac
 mkdir -p "$shots"
 shots=$(cd "$shots" && pwd)
@@ -118,6 +120,16 @@ if [ "$test" = testNoTextSizeEndsTheServer ]; then
   [ "$now" = "$server" ] || status=1
   grep -oE "crowded-.*: [0-9].*" build/ui-test.log || true
   grep -E "error:|Test Case .*(passed|failed)|\*\* TEST" build/ui-test.log | sort -u || true
+  exit $status
+fi
+
+if [ "$test" = testTurningKeepsTheSession ]; then
+  now=$(tm display-message -p '#{pid} with #{session_windows} windows' 2>&1) || true
+  echo "the tmux server was $server and is $now"
+  [ "$now" = "$server" ] || status=1
+  echo "sizes: $(sort "$scratch/turns" | uniq -c | tr -s ' ' | tr '\n' ';')"
+  awk -F', tmux ' '$1 != $2 { bad = 1 } END { exit bad }' "$scratch/turns" || { echo "tmux drew for another size than the app's"; status=1; }
+  grep -E "^[a-z]+-[a-z-]+: window|error:|Test Case .*(passed|failed)|\*\* TEST" build/ui-test.log | sort -u || true
   exit $status
 fi
 

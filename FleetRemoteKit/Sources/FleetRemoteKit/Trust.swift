@@ -21,6 +21,9 @@ public struct PairingReview: Hashable, Sendable {
     public let namesakes: [RemoteHost]
     /// Addresses that are not in the network the link says they are in.
     public let strangers: [HostAddress]
+    /// The name the host's `sudo` requests have to carry after an update, where
+    /// that is another one than now.
+    public let newNameInApprovals: String?
     /// Keys an update would leave out.
     public let untrustedKeys: [HostKeyFingerprint]
 
@@ -42,9 +45,15 @@ extension HostBook {
         var namesakes: [RemoteHost] = []
         var sameMachine: RemoteHost?
         var untrusted: [HostKeyFingerprint] = []
+        var newName: String?
         if let saved = hosts.first(where: { $0.user == link.user && !$0.pinsAreDisjoint(with: link.hostKeys) }) {
             outcome = .update(saved)
             untrusted = link.hostKeys.filter { !saved.pinnedKeys.contains($0) }
+            // A link must not give a host the name of another one, whose
+            // requests it could then pass on as its own.
+            if saved.ownName != link.name, !hosts.contains(where: { $0.id != saved.id && $0.ownName == link.name }) {
+                newName = link.name
+            }
         } else if let saved = hosts.first(where: {
             !$0.pinnedKeys.isEmpty && $0.pinsAreDisjoint(with: link.hostKeys)
                 && $0.answers(at: link.addresses, port: link.port)
@@ -52,12 +61,15 @@ extension HostBook {
             outcome = .conflict(saved)
         } else {
             outcome = .new
-            sameMachine = hosts.first { !$0.pinsAreDisjoint(with: link.hostKeys) }
-            namesakes = self.namesakes(of: link.name).filter { $0.pinsAreDisjoint(with: link.hostKeys) }
+            // One key in common proves nothing here: they are public, and the
+            // others would be trusted too. A stranger holds none of these.
+            func isSame(_ host: RemoteHost) -> Bool { Set(host.pinnedKeys).isSuperset(of: link.hostKeys) }
+            sameMachine = hosts.first(where: isSame)
+            namesakes = self.namesakes(of: link.name).filter { !isSame($0) }
         }
         return PairingReview(
             link: link, outcome: outcome, sameMachine: sameMachine, namesakes: namesakes,
-            strangers: link.addresses.filter { !$0.isInItsNetwork }, untrustedKeys: untrusted)
+            strangers: link.addresses.filter { !$0.isInItsNetwork }, newNameInApprovals: newName, untrustedKeys: untrusted)
     }
 
     public func firstContact(_ presented: PresentedHostKey, for id: RemoteHost.ID) -> FirstContact {

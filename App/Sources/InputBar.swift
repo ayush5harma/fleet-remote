@@ -6,37 +6,30 @@ import SwiftUI
 /// the panes, answers to a waiting program, the keys a phone keyboard does not
 /// have, and the field to write a message in.
 struct InputBar: View {
-    @Environment(\.horizontalSizeClass) private var width
-    @Environment(\.verticalSizeClass) private var height
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let controller: TerminalController
     @Binding var isHidden: Bool
     let keyboardIsUp: Bool
-    /// The owner's choice to have the keys out while the quick replies show.
-    @AppStorage("keysWithQuickReplies") private var keysWithReplies = false
+    /// The height of the screen's column, under its bars and the keyboard too.
+    let height: Double
+    /// What the keyboard takes of it.
+    let covered: Double
+    @State private var width = 0.0
+    /// The owner's choice to have the keys out where they are folded away.
+    @AppStorage("keysWithQuickReplies") private var keysWanted = false
 
     private var needsYou: Bool { controller.shownPane?.state == .needsYou }
 
-    /// Four rows would take over a third of a phone, so an answer's row folds
-    /// the keys behind a button in the message row. Without that row the keys
-    /// are how one types, and they stay.
-    private var folds: Bool { needsYou && controller.inputMode == .composer }
-
-    /// With the keyboard up a phone has no room to spare, and the message has
-    /// its pane already.
     private var panes: WindowPanes? {
-        guard let window = controller.window, window.panes.count > 1, !(keyboardIsUp && width == .compact) else {
-            return nil
-        }
+        guard let window = controller.window, window.panes.count > 1 else { return nil }
         return window
     }
 
-    /// A phone on its side has room for one row over its keyboard. A second one
-    /// pushed Send under the keyboard and itself into the title. The answers
-    /// come back with the keyboard down.
-    private var hasRoomForOneRow: Bool { keyboardIsUp && height == .compact }
-
-    private var showsKeys: Bool {
-        hasRoomForOneRow ? controller.inputMode == .keys : !folds || keysWithReplies
+    private var layout: ControlsLayout {
+        ControlsLayout(
+            width: width, height: height, covered: covered, keyboardIsUp: keyboardIsUp, isNarrow: sizeClass == .compact,
+            composing: controller.inputMode == .composer, needsYou: needsYou, hasPanes: panes != nil,
+            keysWanted: keysWanted)
     }
 
     /// The shown pane waits, or another on this Mac does.
@@ -46,27 +39,77 @@ struct InputBar: View {
         Group {
             if isHidden { handle } else { controls }
         }
-        .frame(maxWidth: 620)
+        .frame(maxWidth: layout.widest.map { CGFloat($0) } ?? .infinity)
         .padding(.horizontal, 8)
-        .padding(.bottom, 8)
+        .padding(.bottom, layout.hidesTopBar ? 4 : 8)
         .padding(.top, 4)
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
     }
 
     private var controls: some View {
-        GlassEffectContainer(spacing: 8) {
+        let layout = layout
+        return GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
-                if let panes { PaneBar(controller: controller, window: panes) }
-                // The pane bar says who waits; without it the replies do.
-                // Conditions and not branches: another message field would not
-                // have the keyboard.
-                if needsYou, !hasRoomForOneRow { QuickReplies(controller: controller, showsBubble: panes == nil) }
-                if showsKeys { KeyRow(controller: controller, repliesShow: needsYou && !hasRoomForOneRow) }
-                if controller.inputMode == .composer {
-                    ComposerRow(controller: controller, keys: folds && !hasRoomForOneRow ? $keysWithReplies : nil)
+                ForEach(layout.rows.dropLast(), id: \.self) { row in
+                    upper(row, in: layout)
                 }
+                bottom(layout.rows.last ?? [], in: layout)
             }
         }
         .buttonStyle(.plain)
+    }
+
+    private func upper(_ row: [ControlsLayout.Item], in layout: ControlsLayout) -> some View {
+        HStack(spacing: 8) {
+            ForEach(row, id: \.self) { item in
+                switch item {
+                case .panes: if let panes { PaneBar(controller: controller, window: panes) }
+                // The pane bar says who waits; without it the replies do.
+                case .replies: QuickReplies(controller: controller, showsBubble: !shows(.panes, in: layout))
+                case .keys: KeyRow(controller: controller, repliesShow: shows(.replies, in: layout))
+                case .message: EmptyView()
+                }
+            }
+        }
+    }
+
+    /// The row under the thumb. It is one view in every layout, with conditions
+    /// inside it: another message field would not have the keyboard.
+    private func bottom(_ row: [ControlsLayout.Item], in layout: ControlsLayout) -> some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            if layout.hidesTopBar { hideKeyboard }
+            if row.contains(.replies) {
+                // Closer than the container's spacing, glass runs together.
+                QuickReplies(controller: controller, showsBubble: false, spacing: 8)
+                    .frame(width: 6 * 44 + 5 * 8)
+                    .padding(.vertical, 2)
+            }
+            if row.contains(.message) {
+                ComposerRow(
+                    controller: controller, keys: layout.offersKeys ? $keysWanted : nil,
+                    isShort: ControlsLayout.isShort(height, covered: covered, width: width))
+            }
+            if row.contains(.keys) { KeyRow(controller: controller, repliesShow: shows(.replies, in: layout)) }
+        }
+    }
+
+    private func shows(_ item: ControlsLayout.Item, in layout: ControlsLayout) -> Bool {
+        layout.rows.joined().contains(item)
+    }
+
+    private var hideKeyboard: some View {
+        Button {
+            controller.closeKeyboard()
+        } label: {
+            Image(systemName: "keyboard.chevron.compact.down").font(.body.weight(.medium))
+                .frame(width: 48, height: 48).contentShape(.circle).hoverEffect(.highlight)
+        }
+        .glassEffect(.regular.interactive(), in: .circle)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .largeContent("Hide Keyboard", "keyboard.chevron.compact.down")
+        .accessibilityLabel("Hide Keyboard")
+        .accessibilityIdentifier("hide-keyboard")
     }
 
     /// All that is left while reading.
@@ -123,9 +166,10 @@ private struct ModeButton: View {
 private struct QuickReplies: View {
     let controller: TerminalController
     let showsBubble: Bool
+    var spacing: CGFloat = 6
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: spacing) {
             if showsBubble {
                 Image(systemName: PaneState.needsYou.symbol)
                     .font(.body.weight(.medium))
@@ -179,40 +223,46 @@ private struct KeyRow: View {
             // they do not.
             ViewThatFits(in: .horizontal) {
                 keys
-                ScrollView(.horizontal) { keys }
-                    .scrollIndicators(.hidden)
-                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-                    .onScrollGeometryChange(for: Bool.self) {
-                        $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - 4
-                    } action: { hasMore = $1 }
-                    // The row can end right after a key, and then nothing would
-                    // say that it goes on.
-                    .mask {
-                        HStack(spacing: 0) {
-                            Rectangle()
-                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                                .frame(width: hasMore ? 20 : 0)
-                            Color.clear.frame(width: hasMore ? 20 : 0)
-                        }
-                    }
+                scrollingKeys
+            }
+            .disabled(controller.phase != .live)
+        }
+        .font(.callout.weight(.medium))
+        // Clear of the capsule's round ends, which shift-tab touched.
+        .padding(.horizontal, 8)
+        .clipShape(.capsule)
+        .glassEffect(.regular, in: .capsule)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+    }
+
+    /// The chevron and the fade are this view's own: hung around the whole row
+    /// they stayed, over tab, after a turn had made room for every key.
+    private var scrollingKeys: some View {
+        ScrollView(.horizontal) { keys }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onScrollGeometryChange(for: Bool.self) {
+                $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - 4
+            } action: { hasMore = $1 }
+            // The row can end right after a key, and then nothing would say
+            // that it goes on.
+            .mask {
+                HStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: hasMore ? 20 : 0)
+                    Color.clear.frame(width: hasMore ? 20 : 0)
+                }
             }
             .overlay(alignment: .trailing) {
                 if hasMore {
                     Image(systemName: "chevron.compact.right")
                         .font(.title2)
                         .foregroundStyle(.secondary)
-                        .padding(.trailing, 6)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             }
-            .disabled(controller.phase != .live)
-        }
-        .font(.callout.weight(.medium))
-        .padding(.horizontal, 2)
-        .clipShape(.capsule)
-        .glassEffect(.regular, in: .capsule)
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     private var keys: some View {
@@ -288,12 +338,13 @@ private struct ComposerRow: View {
     @Bindable var controller: TerminalController
     /// Given when the keys are folded away unless asked for.
     let keys: Binding<Bool>?
+    let isShort: Bool
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
             ModeButton(controller: controller)
                 .glassEffect(.regular.interactive(), in: .circle)
-            ComposerField(controller: controller, text: $controller.draft)
+            ComposerField(controller: controller, text: $controller.draft, isShort: isShort)
                 .overlay(alignment: .topLeading) {
                     if controller.draft.isEmpty {
                         // Large text has room for the one word. A pane's title
@@ -301,6 +352,7 @@ private struct ComposerRow: View {
                         Text(typeSize.isAccessibilitySize || !agentIsClaude ? "Message" : "Message Claude")
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .dynamicTypeSize(...(isShort ? DynamicTypeSize.accessibility1 : .accessibility5))
                             .padding(.horizontal, 16)
                             .padding(.vertical, 13)
                             .allowsHitTesting(false)
@@ -360,9 +412,20 @@ private struct ComposerRow: View {
 private struct ComposerField: UIViewRepresentable {
     let controller: TerminalController
     @Binding var text: String
+    let isShort: Bool
 
     final class Field: UITextView {
         var send: (() -> Void)?
+        var leftWithKeyboard: (() -> Void)?
+        var arrived: (() -> Void)?
+        override func willMove(toWindow window: UIWindow?) {
+            if window == nil, isFirstResponder { leftWithKeyboard?() }
+            super.willMove(toWindow: window)
+        }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { arrived?() }
+        }
         override var keyCommands: [UIKeyCommand]? {
             let command = UIKeyCommand(title: "Send", action: #selector(sendNow), input: "\r", modifierFlags: .command)
             command.wantsPriorityOverSystemBehavior = true
@@ -388,6 +451,9 @@ private struct ComposerField: UIViewRepresentable {
         let field = Field()
         field.delegate = context.coordinator
         field.send = { [weak controller] in controller?.sendDraft() }
+        field.leftWithKeyboard = { [weak controller] in controller?.keyboardLeftTheWindow() }
+        // Not from inside the move itself, where UIKit would not have it.
+        field.arrived = { [weak controller] in Task { controller?.giveKeyboardBack() } }
         field.text = text
         field.selectedRange = NSRange(location: text.utf16.count, length: 0)
         field.font = .preferredFont(forTextStyle: .body)
@@ -414,6 +480,10 @@ private struct ComposerField: UIViewRepresentable {
             // A message taken up again goes on at its end.
             field.selectedRange = NSRange(location: field.text.utf16.count, length: 0)
         }
+        // At the largest sizes one line of a sideways phone left the terminal
+        // no rows with the keyboard up.
+        let largest: UIContentSizeCategory? = isShort ? .accessibilityMedium : nil
+        if field.maximumContentSizeCategory != largest { field.maximumContentSizeCategory = largest }
         // A command starts with a small letter.
         let capitals: UITextAutocapitalizationType = controller.shownPane?.runsAgent == false ? .none : .sentences
         if field.autocapitalizationType != capitals { field.autocapitalizationType = capitals }
@@ -426,7 +496,7 @@ private struct ComposerField: UIViewRepresentable {
         // Five lines of accessibility text would leave the terminal none, and
         // so would two on a phone held sideways.
         let isLarge = context.environment.dynamicTypeSize.isAccessibilitySize
-        let lines: CGFloat = context.environment.verticalSizeClass == .compact ? (isLarge ? 1 : 2) : (isLarge ? 2 : 5)
+        let lines: CGFloat = isShort ? (isLarge ? 1 : 2) : (isLarge ? 2 : 5)
         return CGSize(width: width, height: min(max(wanted, 48), line * lines + 26))
     }
 }

@@ -23,3 +23,34 @@ public struct RefreshPace: Sendable {
         return .seconds(min(5 << (failures - 1), 60))
     }
 }
+
+/// How soon a Mac that stopped sending requests to approve is asked for them
+/// again. Nobody taps for it, so it must not take long.
+public struct ListeningPace: Sendable {
+    private var pace = RefreshPace()
+    private var timesTaken = 0
+
+    public init() {}
+
+    /// Whether something else has the one place there is. The first time it can
+    /// be this device's own last watch, which the Mac has not noticed the end of.
+    public var isTaken: Bool { timesTaken > 1 }
+
+    /// - Parameter hasKey: whether that Mac had this device's key, so that its
+    ///   `sudo` may be waiting for this device.
+    public mutating func next(after error: any Error, hasKey: Bool) -> Duration {
+        switch error {
+        case HostClient.WatchFailure.elsewhere:
+            timesTaken += 1
+            // sshd takes up to a minute to notice that a phone has gone without
+            // a word.
+            return .seconds(timesTaken == 1 ? 3 : timesTaken <= 12 ? 5 : 20)
+        case HostClient.WatchFailure.turnedOff, HostClient.WatchFailure.notOffered:
+            return .seconds(60)
+        default:
+            let pause = pace.next(after: error) ?? .seconds(60)
+            // A connection that failed is back when the network is.
+            return hasKey && error is SSHFailure ? min(pause, .seconds(10)) : pause
+        }
+    }
+}

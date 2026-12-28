@@ -116,6 +116,18 @@ struct TrustTests {
         #expect(book.hosts.count == 1)
     }
 
+    /// Host keys are public, so a stranger's code can list one beside its own.
+    @Test mutating func aKeyInCommonDoesNotMakeAStrangerTheSameMac() throws {
+        var link = try Self.link(host: "example-mac", user: "root", "tailscale.address=100.64.0.66", key: keyA)
+        link = PairingLink(name: link.name, user: link.user, port: link.port, addresses: link.addresses, hostKeys: link.hostKeys + [HostKeyFingerprint(keyB)!])
+        let review = book.review(link)
+        #expect(review.sameMachine == nil)
+        #expect(review.namesakes == [book.hosts[0]])
+        #expect(throws: HostBook.Refusal.needsSecondConfirmation) { try book.accept(link, doubleChecked: false) }
+        let stranger = try book.accept(link, doubleChecked: true)
+        #expect(book.nameInApprovals(of: stranger) == nil && book.nameInApprovals(of: book.hosts[0].id) == nil)
+    }
+
     @Test mutating func anotherAccountOnTheSameMacIsItsOwnEntry() throws {
         let link = try Self.link(host: "example-mac", user: "root", "tailscale.address=100.64.0.10", key: keyA)
         let review = book.review(link)

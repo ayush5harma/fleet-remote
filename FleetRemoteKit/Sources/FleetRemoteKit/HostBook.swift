@@ -82,13 +82,28 @@ public struct HostBook: Sendable {
             // same machine, not that the link may add keys to trust.
             list[index].port = link.port
             list[index].addresses = addresses
+            list[index].pairedName = review.newNameInApprovals ?? saved.pairedName
             try save(list)
             return saved.id
         }
         let host = RemoteHost(
-            name: freeName(link.name), user: link.user, port: link.port, addresses: addresses, pinnedKeys: link.hostKeys)
+            name: freeName(link.name), user: link.user, port: link.port, addresses: addresses, pinnedKeys: link.hostKeys,
+            pairedName: link.name)
         try add(host)
         return host.id
+    }
+
+    /// The name that a request to approve from this host has to carry. `nil`
+    /// when another machine here goes by the same one: a signature for one would
+    /// count on the other, and nothing shown would tell them apart.
+    public func nameInApprovals(of id: RemoteHost.ID) -> String? {
+        guard let host = hosts.first(where: { $0.id == id }) else { return nil }
+        let shared = hosts.contains {
+            // All keys: a link can list a stranger's own beside one of another
+            // machine, whose keys are public.
+            $0.id != id && $0.ownName == host.ownName && Set($0.pinnedKeys) != Set(host.pinnedKeys)
+        }
+        return shared ? nil : host.ownName
     }
 
     /// Two hosts with one name could not be told apart in the list.
@@ -123,4 +138,8 @@ public struct HostBook: Sendable {
         try store.save(HostStore.Contents(hosts: list, unreadable: unreadable))
         hosts = list
     }
+}
+
+extension RemoteHost {
+    var ownName: String { pairedName ?? name }
 }

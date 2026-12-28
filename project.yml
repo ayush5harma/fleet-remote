@@ -9,8 +9,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.3.0"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "6"
     TARGETED_DEVICE_FAMILY: "1,2"
     ENABLE_USER_SCRIPT_SANDBOXING: true
     DEVELOPMENT_TEAM: ""
@@ -43,6 +43,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.developer-tools
         NSCameraUsageDescription: The camera reads the pairing code your Mac shows. No picture is kept or sent.
+        NSFaceIDUsageDescription: Face ID approves one waiting sudo command on your Mac each time you agree to one.
         NSLocalNetworkUsageDescription: Fleet Remote connects over SSH to the hosts you add, which can be on your local network.
         UILaunchScreen: {}
         UIApplicationSceneManifest:

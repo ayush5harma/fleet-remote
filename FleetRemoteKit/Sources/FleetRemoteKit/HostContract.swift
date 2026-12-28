@@ -192,6 +192,51 @@ public enum HostContract {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    // MARK: Approving sudo
+
+    /// What fleet's docs/phone-approval.md gives an app. A `phone-access` from
+    /// before it answers each with a usage error.
+    ///
+    /// A fingerprint is `SHA256:` and base64, which its type guarantees, so it
+    /// holds nothing that a shell would read as anything else.
+    static func watchApprovals(key: HostKeyFingerprint? = nil) -> String {
+        let option = key.map { " --key=\($0.description)" } ?? ""
+        return shell("command -v phone-access >/dev/null 2>&1 || exit \(notFound); exec phone-access approvals watch --json\(option)")
+    }
+    static let answerApproval = shell("exec phone-access approvals respond")
+
+    /// What `respond` says of a request that ended before its answer came. There
+    /// is no status for it, and a Mac that does not say `gone` says only this.
+    static func meansNobodyWaits(_ errorText: String) -> Bool {
+        ["no request with that id is waiting for you", "that request has expired"].contains { errorText.contains($0) }
+    }
+    static let listApprovers = shell("command -v phone-access >/dev/null 2>&1 || exit \(notFound); exec phone-access approver list --json")
+
+    /// Why a watch ended by itself.
+    /// What enrolls, removes and lists the keys that can approve. In full: it
+    /// lives where only root can change it, and a bare name would leave it to
+    /// the caller's PATH which file gets the password.
+    public static let approverCommand = "/usr/bin/sudo /run/current-system/sw/bin/fleet-approver"
+    /// Only root's own shell tells the truth about these files.
+    public static let lookAtApprovers = "ls /var/db/fleet-approve/approvers"
+
+    static func watchEnd(status: Int?, errorText: String) -> HostClient.WatchFailure {
+        switch status {
+        case notFound, 2: .notOffered
+        case 3: .turnedOff
+        case 4: .elsewhere
+        case 5: .notEnrolled
+        default: .ended(said(errorText))
+        }
+    }
+
+    /// What the command said, fit for one line on a screen.
+    static func said(_ errorText: String) -> String {
+        var text = errorText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("phone-access: ") { text.removeFirst("phone-access: ".count) }
+        return String(VisibleText(text).flat.prefix(300))
+    }
+
     // MARK: phone-access sessions --json
 
     public struct UnreadableListing: Error, Hashable, LocalizedError {

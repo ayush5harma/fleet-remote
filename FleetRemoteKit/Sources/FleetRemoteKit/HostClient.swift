@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// One host: finds a network that reaches it, keeps one SSH connection, and
 /// answers the app's two questions, what runs there and how to attach to it.
@@ -125,6 +126,163 @@ public actor HostClient {
         guard result.status == 0 else { throw Failure.paneNotFound }
     }
 
+    // MARK: Approving sudo
+
+    public enum WatchFailure: Error, Hashable, Sendable, LocalizedError {
+        /// This host knows nothing of asking phones.
+        case notOffered
+        /// It does, and its owner has not turned it on.
+        case turnedOff
+        /// Something else has the one place there is.
+        case elsewhere
+        /// The host does not have this device's key.
+        case notEnrolled
+        /// The first from a host that did ask phones, and the last from one that
+        /// did have the key. A program there can say either, to make its owner
+        /// enroll again.
+        case noLongerOffered
+        case keyGone
+        case ended(String)
+        case unreadable(String)
+
+        public var errorDescription: String? {
+            switch self {
+            case .notOffered: "This Mac cannot ask phones about sudo."
+            case .turnedOff: "Phone approval is not turned on for this Mac."
+            case .elsewhere: "Another device, or a program on the Mac, is listening. The Mac takes one at a time."
+            case .notEnrolled: "This Mac does not have this device's key for approving."
+            case .noLongerOffered: "This Mac asked phones about sudo before, and now does not answer as one that does."
+            case .keyGone: "This Mac had this device's key and now says that it does not."
+            case .ended(let detail): detail.isEmpty ? "The Mac stopped sending requests." : "The Mac stopped sending requests: \(detail)"
+            case .unreadable(let reason): "The app does not understand this Mac: \(reason). Update the app or fleet."
+            }
+        }
+
+        public var recoverySuggestion: String? {
+            switch self {
+            case .turnedOff: "At the Mac, set sc.features.phoneApproval = true in its fleet configuration and run nix-switch."
+            case .elsewhere:
+                "Close Fleet Remote on the other device, or turn off Listen for Requests for this Mac there. This device then takes over by itself. If you have no other device, find out what runs phone-access approvals watch on the Mac."
+            case .notEnrolled: "Enroll it at the Mac with the steps on this page."
+            case .noLongerOffered:
+                "Look at the Mac before you approve or enroll anything: fleet may have been removed there, or its phone-access replaced. If you turned this off yourself, turn off Listen for Requests here too."
+            case .keyGone:
+                "If you did not remove it, do not enroll it again yet. At the Mac, in a root shell (sudo -i), run \(HostContract.lookAtApprovers). If the key is still there, something on the Mac is not telling this app the truth."
+            case .notOffered, .ended, .unreadable: nil
+            }
+        }
+    }
+
+    public enum AnswerFailure: Error, Hashable, Sendable, LocalizedError {
+        case refused(String)
+        /// It came too late: the request had ended.
+        case nobodyWaits
+        /// The connection failed while the answer was on its way.
+        case mayHaveArrived
+
+        public var errorDescription: String? {
+            switch self {
+            case .refused(let detail): "The Mac did not take the answer: \(detail)"
+            case .nobodyWaits: "The Mac did not take the answer: the request had ended."
+            case .mayHaveArrived: "The Mac did not confirm the answer. Look at the terminal where sudo waits."
+            }
+        }
+    }
+
+    /// Who can approve on this host. `nil` when it has no such command.
+    public func approvers() async throws -> [Approver]? {
+        guard !lacksPhoneAccess else { return nil }
+        let result = try await run(HostContract.listApprovers)
+        switch result.status {
+        case 0: return try Approver.list(from: result.output)
+        case HostContract.notFound, 2: return nil
+        default: throw WatchFailure.ended(HostContract.said(result.errorText))
+        }
+    }
+
+    /// Whether `sudo` on this host asks phones at all, for a device that has no
+    /// key yet. There is no command that only tells, so this is a watch whose
+    /// input ends at once: it holds the one place to listen for less than a
+    /// second.
+    public func offersApprovals() async throws -> Bool {
+        guard !lacksPhoneAccess else { return false }
+        let limit = commandTimeout
+        let result = try await withConnection { connection in
+            try await withTimeout(limit) { try await connection.run(HostContract.watchApprovals(), input: []) }
+        }
+        if result.status == 0 { return true }
+        switch HostContract.watchEnd(status: result.status, errorText: result.errorText) {
+        case .elsewhere: return true
+        case .notOffered: return false
+        case let failure: throw failure
+        }
+    }
+
+    /// Listens for requests until it is cancelled or fails; it never returns
+    /// otherwise. The Mac takes this device for present for as long, and turns
+    /// one away whose `key` it does not have.
+    public func watchApprovals(
+        key: HostKeyFingerprint, silence: Duration = .seconds(40), _ receive: @escaping @Sendable (ApprovalEvent) async -> Void
+    ) async throws {
+        guard !lacksPhoneAccess else { throw WatchFailure.notOffered }
+        let limit = commandTimeout
+        let watch = try await withConnection { connection in
+            try await withTimeout(limit) { try await connection.start(HostContract.watchApprovals(key: key)) }
+        }
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                defer { group.cancelAll() }
+                let lastWord = LastWord()
+                group.addTask {
+                    var lines = LineReader(longest: ApprovalEvent.longestLine)
+                    for try await bytes in watch.output {
+                        for line in try lines.add(bytes) {
+                            let event: ApprovalEvent?
+                            do throws(ApprovalRefusal) { event = try ApprovalEvent(line: line) } catch {
+                                throw WatchFailure.unreadable(error.localizedDescription)
+                            }
+                            lastWord.heard()
+                            if let event { await receive(event) }
+                            // A Mac says a handful of things a minute. One that
+                            // never stops must not keep this device busy.
+                            try await Task.sleep(for: .milliseconds(20))
+                        }
+                    }
+                    try Task.checkCancellation()
+                    throw HostContract.watchEnd(status: watch.exitStatus, errorText: watch.errorText)
+                }
+                // The connection of a phone that lost its network looks open for
+                // a long time, and the Mac is asking nobody meanwhile.
+                group.addTask {
+                    while lastWord.age < silence { try await Task.sleep(for: .seconds(1)) }
+                    throw SSHFailure.timedOut
+                }
+                try await group.next()
+            }
+        } catch {
+            await watch.close()
+            throw error
+        }
+    }
+
+    /// Hands the answer over, once. Whether it counts is for the Mac's module to
+    /// say, and it says so only to `sudo`.
+    public func answer(_ answer: ApprovalAnswer) async throws {
+        let link = try await connect()
+        let result: CommandResult
+        do {
+            result = try await withTimeout(commandTimeout) {
+                try await link.connection.run(HostContract.answerApproval, input: Array((answer.line + "\n").utf8))
+            }
+        } catch {
+            throw AnswerFailure.mayHaveArrived
+        }
+        guard result.status == 0 else {
+            throw HostContract.meansNobodyWaits(result.errorText)
+                ? AnswerFailure.nobodyWaits : .refused(HostContract.said(result.errorText))
+        }
+    }
+
     /// Whether the connection still carries data. A phone that changed network
     /// or slept keeps a socket that looks open and leads nowhere. Closes a dead
     /// one, so that the next use connects again.
@@ -203,5 +361,36 @@ public actor HostClient {
         // Another caller may have replaced it already.
         if let current, (current.connection as AnyObject) === (link.connection as AnyObject) { self.current = nil }
         await link.connection.close()
+    }
+}
+
+/// When a host last said something. A class, because the compiler of Xcode 26
+/// lets no two tasks share a `Mutex` by itself.
+private final class LastWord: Sendable {
+    private let time = Mutex(ContinuousClock.now)
+
+    func heard() { time.withLock { $0 = .now } }
+
+    var age: Duration { time.withLock { .now - $0 } }
+}
+
+/// Cuts a stream of bytes into lines.
+struct LineReader {
+    let longest: Int
+    private var rest = Data()
+
+    init(longest: Int) { self.longest = longest }
+
+    mutating func add(_ bytes: [UInt8]) throws(HostClient.WatchFailure) -> [Data] {
+        rest.append(contentsOf: bytes)
+        var lines: [Data] = []
+        while let end = rest.firstIndex(of: 0x0A) {
+            lines.append(Data(rest[rest.startIndex..<end]))
+            rest = Data(rest[rest.index(after: end)...])
+        }
+        guard rest.count <= longest, lines.allSatisfy({ $0.count <= longest }) else {
+            throw .unreadable("a line is longer than any can be")
+        }
+        return lines
     }
 }

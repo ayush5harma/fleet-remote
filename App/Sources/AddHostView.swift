@@ -65,6 +65,7 @@ struct AddHostView: View {
             }
             .navigationTitle("Add a Mac")
             .navigationBarTitleDisplayMode(.inline)
+            .keepsBarWhileScrolling()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
                 // A code or a link adds by itself.
@@ -121,6 +122,15 @@ struct AddHostView: View {
             try? await Task.sleep(for: .milliseconds(600))
             model.open(link: text)
         }
+    }
+}
+
+extension View {
+    /// On iPhone Duo's outer display the bar left with the scrolled form, and
+    /// with it Cancel and Add, while the keyboard was up.
+    @ViewBuilder
+    fileprivate func keepsBarWhileScrolling() -> some View {
+        if #available(iOS 27.0, *) { toolbarMinimizationBehavior(.never, for: .navigationBar) } else { self }
     }
 }
 
@@ -200,8 +210,12 @@ struct ConfirmPairingView: View {
         case .update(let saved):
             Section {
                 Label("This changes \(saved.name), which you already have.", systemImage: "arrow.triangle.2.circlepath")
-                Text("Only its port and addresses change. It keeps its name\(saved.name == link.name ? "" : ", although the code calls it \(link.name)"). No key is added or removed.")
+                Text("Its port and addresses change. It keeps its name here\(saved.name == link.name ? "" : ", although the code calls it \(link.name)"). No key is added or removed.")
                     .foregroundStyle(.secondary)
+                // Which Mac a request comes from is checked by this name.
+                if let name = review.newNameInApprovals {
+                    Text("Its requests to approve sudo then have to name the Mac \(name).").foregroundStyle(.secondary)
+                }
                 LabeledContent("Port now", value: String(saved.port))
                 ForEach(saved.addresses, id: \.self) { LabeledContent("\($0.network.label) now", value: $0.host) }
             }

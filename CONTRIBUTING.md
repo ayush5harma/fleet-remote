@@ -6,7 +6,7 @@ like `example-mac`. Report vulnerabilities as [SECURITY.md](SECURITY.md) says.
 
 ## Build
 
-You need Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen), from
+You need Xcode 27.1 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen), from
 your package manager or through nix.
 
 ```sh
@@ -26,13 +26,17 @@ is generated, so change `project.yml`, not the project.
 | `App/` | The SwiftUI app and its UI test. |
 | `scripts/` | Project generation, the unsigned IPA, the source for updates, the icon, and a throwaway SSH host for tests. |
 
-What the app expects of a host is in `HostContract.swift` and nowhere else.
+What the app expects of a host is in `HostContract.swift`, and for approving `sudo`
+in `ApprovalRequest.swift` and `Approvals.swift`.
 
 ## Test
 
 ```sh
 cd FleetRemoteKit && swift test
 scripts/ui-test.sh SIMULATOR_UDID build/screenshots
+scripts/ui-test.sh SIMULATOR_UDID build/screenshots turns   # every orientation, a session open
+scripts/ui-test.sh SIMULATOR_UDID build/screenshots sizes   # every text size
+scripts/approval-test.sh SIMULATOR_UDID build/screenshots
 ```
 
 `swift test` includes tests against a real sshd. It runs as you, on a loopback
@@ -42,6 +46,18 @@ sshd, `~/.ssh` or your tmux sessions. If sshd cannot start, those tests print
 
 The UI test adds that host in the app by hand, attaches, types, loses the
 connection and gets it back, then checks in tmux that the typing arrived.
+
+The approval test enrolls the app's second key with that host and answers
+requests that the test makes up. No real `sudo`, PAM or `/var/db` is involved. The
+simulator cannot make a key bound to a face, so there the app asks Face ID itself
+before it signs with an ordinary key; that code is not in a device build.
+
+Its Mac is a stand-in. With `FLEET_CHECKOUT=/path/to/fleet` in front, the same
+script puts fleet's last commit there in its place: the real `phone-access
+approvals` and `approver`, and the code of its PAM module, which writes the
+requests and judges the answers. All of it works on a scratch folder and as you.
+What it cannot show is a real `sudo`, so sudo's own options are only in the unit
+tests.
 
 ## Release
 

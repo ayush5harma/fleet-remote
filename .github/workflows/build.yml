@@ -10,8 +10,9 @@ permissions:
 
 jobs:
   test-and-build:
-    # The newest image; the check below fails clearly if its Xcode is too old.
-    runs-on: macos-latest
+    # The image with Xcode 27: iPhone Duo's layout calls are in the iOS 27.1
+    # SDK, and a build with an older SDK is boxed in on its inner screen.
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -20,11 +21,18 @@ jobs:
           newest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
           sudo xcode-select -s "$newest/Contents/Developer"
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version | awk -F. '$1 < 26 { print "needs the iOS 26 SDK or later"; exit 1 }'
+          xcrun --sdk iphoneos --show-sdk-version | awk -F. '$1 < 27 || ($1 == 27 && $2 < 1) { print "needs the iOS 27.1 SDK or later"; exit 1 }'
       - name: Install tmux and XcodeGen
         run: brew install tmux xcodegen
+      # The tests take about a minute. Once they stopped halfway without a word;
+      # should they again, this says where each thread stands.
       - name: Test the package
-        run: swift test
+        run: |
+          swift test & tests=$!
+          { sleep 600; echo "The tests hang."; sample swiftpm-testing-helper 3; kill $tests; } & watch=$!
+          status=0; wait $tests || status=$?
+          pkill -P $watch || true
+          exit $status
         working-directory: FleetRemoteKit
       - name: Build the unsigned IPA
         run: scripts/build-ipa.sh

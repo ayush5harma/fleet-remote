@@ -62,18 +62,22 @@ struct SidebarView: View {
                             .foregroundStyle(.secondary)
                     }
                 } header: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        // The colours by name: a sidebar header greys the
-                        // levels below them once more.
-                        Text(host.host.name).font(.headline).foregroundStyle(Color.primary)
-                        // A notice below says what is wrong.
-                        if host.problem == nil {
-                            Text(host.connection).font(.footnote).foregroundStyle(Color.secondary)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            // The colours by name: a sidebar header greys the
+                            // levels below them once more.
+                            Text(host.host.name).font(.headline).foregroundStyle(Color.primary)
+                            // A notice below says what is wrong.
+                            if host.problem == nil {
+                                Text(host.connection).font(.footnote).foregroundStyle(Color.secondary)
+                            }
                         }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 8)
+                        ApprovalsButton(host: host).labelStyle(.iconOnly).buttonStyle(.borderless).font(.title3)
                     }
                     .textCase(nil)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isHeader)
                     .removable(host)
                 }
             }
@@ -319,7 +323,10 @@ private struct Removable: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .contextMenu { Button("Remove", systemImage: "trash", role: .destructive) { asking = true } }
+            .contextMenu {
+                ApprovalsButton(host: host)
+                Button("Remove", systemImage: "trash", role: .destructive) { asking = true }
+            }
             .swipeActions { Button("Remove", systemImage: "trash") { asking = true }.tint(.red) }
             .confirmationDialog("Remove \(host.host.name)?", isPresented: $asking, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) { model.remove(host.id) }

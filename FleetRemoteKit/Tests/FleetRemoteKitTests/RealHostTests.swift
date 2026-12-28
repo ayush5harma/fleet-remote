@@ -513,6 +513,67 @@
             await connection.close()
         }
 
+        @Test func listensForSudoAndAnswersBesideATerminal() async throws {
+            guard let scratch = try ScratchHost(phoneAccess: true) else { return }
+            let folder = scratch.directory.appending(path: "approve")
+            let client = scratch.client()
+            let listing = try await client.sessions()
+            #expect(try await client.approvers() == nil, "a phone-access without the feature")
+            let key = HostKeyFingerprint(keyA)!
+            await #expect(throws: HostClient.WatchFailure.notOffered) { try await client.watchApprovals(key: key) { _ in } }
+
+            for name in ["requests", "responses"] {
+                try FileManager.default.createDirectory(at: folder.appending(path: name), withIntermediateDirectories: true)
+            }
+            try Data().write(to: folder.appending(path: "off"))
+            await #expect(throws: HostClient.WatchFailure.turnedOff) { try await client.offersApprovals() }
+            await #expect(throws: HostClient.WatchFailure.turnedOff) { try await client.watchApprovals(key: key) { _ in } }
+            try FileManager.default.removeItem(at: folder.appending(path: "off"))
+            #expect(try await client.offersApprovals())
+            #expect(try await client.approvers() == [])
+            await #expect(throws: HostClient.WatchFailure.notEnrolled) { try await client.watchApprovals(key: key) { _ in } }
+            try Data(#"[{"name":"my-phone","fingerprint":"\#(key)","added":1}]"#.utf8).write(to: folder.appending(path: "approvers.json"))
+
+            let vector = ApprovalVectors.plain
+            try vector.bytes.write(to: folder.appending(path: "requests/\(ApprovalVectors.id).req"))
+            let terminal = try await client.attach(
+                to: listing.panes[0].id, source: listing.source, fullScreen: false, size: TerminalSize(columns: 80, rows: 24))
+            let (events, heard) = AsyncStream<ApprovalEvent>.makeStream()
+            let watch = Task { try await client.watchApprovals(key: key) { heard.yield($0) } }
+            var received: Data?
+            for await event in events {
+                if case .request(let id, let bytes) = event {
+                    #expect(id == ApprovalVectors.id)
+                    received = bytes
+                    break
+                }
+            }
+            #expect(received == vector.bytes, "byte for byte")
+
+            // The one place is taken, also for another connection.
+            let other = scratch.client()
+            await #expect(throws: HostClient.WatchFailure.elsewhere) { try await other.watchApprovals(key: key) { _ in } }
+            #expect(try await other.offersApprovals())
+            await other.disconnect()
+
+            try await client.answer(try #require(.deny(id: ApprovalVectors.id)))
+            let answer = try String(contentsOf: folder.appending(path: "responses/\(ApprovalVectors.id).rsp"), encoding: .utf8)
+            #expect(answer == #"{"v":1,"id":"\#(ApprovalVectors.id)","decision":"deny"}"# + "\n")
+            await #expect(throws: HostClient.AnswerFailure.self) {
+                try await client.answer(try #require(.deny(id: ApprovalVectors.id)))
+            }
+
+            // Stopping frees the Mac's place and leaves the terminal alone.
+            watch.cancel()
+            _ = await watch.result
+            let marker = folder.appending(path: "listening").path
+            for _ in 0..<50 where FileManager.default.fileExists(atPath: marker) { try await Task.sleep(for: .milliseconds(100)) }
+            #expect(!FileManager.default.fileExists(atPath: marker))
+            try await terminal.send(Array("echo still-$((6*7))\r".utf8))
+            _ = try await read(terminal, until: "still-42")
+            await client.disconnect()
+        }
+
         @Test func refusesAChangedOrUnknownHostKey() async throws {
             guard let scratch = try ScratchHost(phoneAccess: false) else { return }
             let real = scratch.host.pinnedKeys[0]

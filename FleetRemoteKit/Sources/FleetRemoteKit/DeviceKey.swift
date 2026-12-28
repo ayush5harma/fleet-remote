@@ -127,14 +127,16 @@ public struct DeviceKeyStore: Sendable {
 
 public struct KeychainStorage: SecretStorage {
     private let service: String
+    private let account: String
 
-    public init(service: String = "io.github.ayush5harma.FleetRemote.device-key") {
+    public init(service: String = "io.github.ayush5harma.FleetRemote.device-key", account: String = "ssh") {
         self.service = service
+        self.account = account
     }
 
     private var query: [CFString: Any] {
         [
-            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "ssh",
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account,
             kSecUseDataProtectionKeychain: true,
         ]
     }

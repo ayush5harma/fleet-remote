@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""The Mac's side of approving sudo, with fleet's own code on a scratch folder.
+
+  fleet-mac FLEET_CHECKOUT SCRATCH_DIR
+
+SCRATCH_DIR is one that scratch-host.sh started with --phone-access. From then on
+its `phone-access approvals` and `approver` are the checkout's real script, and a
+waiting sudo is the code of its PAM module in fleet's test helper
+(test/phone-approval/harness.m). The state folder that is /var/db/fleet-approve on
+a Mac is SCRATCH_DIR/state, as in fleet's own tests: nothing here reads or changes
+the Mac's sudo, PAM, /var/db or ~/.ssh, and nothing needs root. What is tested is
+the checkout's last commit, copied to SCRATCH_DIR/fleet, so that work in progress
+there cannot change a run halfway.
+
+The UI test runs in the simulator and cannot start any of this, so it asks through
+files: calls/N.json holds {"do": verb, ...} and calls/N.done the answer.
+"""
+import base64
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+CHECKOUT, DIR = (os.path.realpath(path) for path in sys.argv[1:3])
+FLEET = DIR + "/fleet"
+REAL = FLEET + "/scripts/phone-access.sh"
+STATE = DIR + "/state"
+SUDO = DIR + "/as/sudo"
+CALLS = DIR + "/calls"
+ANSWERS = DIR + "/answers"
+
+asked = {}  # request id: its process, the bytes the module wrote, its output
+others = []
+silent = []  # the app's sessions that were stopped
+
+
+def write(path, text, mode=0o644):
+    with open(path, "w") as file:
+        file.write(text)
+    os.chmod(path, mode)
+
+
+def prepare():
+    os.mkdir(FLEET)
+    commit = subprocess.run(["git", "-C", CHECKOUT, "archive", "HEAD"], check=True, stdout=subprocess.PIPE)
+    subprocess.run(["tar", "-x", "-C", FLEET], input=commit.stdout, check=True)
+    head = subprocess.run(["git", "-C", CHECKOUT, "log", "-1", "--format=%h %s"], capture_output=True, text=True)
+    print("fleet at", head.stdout.strip(), flush=True)
+    for name, mode in [("", 0o755), ("/approvers", 0o755), ("/requests", 0o755), ("/responses", 0o1733), ("/listeners", 0o1777)]:
+        os.makedirs(STATE + name, exist_ok=True)
+        os.chmod(STATE + name, mode)
+    for path in [DIR + "/as", DIR + "/home", DIR + "/tmp", CALLS, ANSWERS]:
+        os.makedirs(path, exist_ok=True)
+    # The module asks only for a process that runs from a file called sudo. It is
+    # started by its path and is on nobody's PATH.
+    subprocess.run(
+        ["cc", "-O1", FLEET + "/test/phone-approval/harness.m", "-o", SUDO]
+        + "-framework Security -framework CoreFoundation -lpam".split(), check=True)
+    turn(False)
+    write(DIR + "/sudo_local", "auth       sufficient     /x/pam_fleet_approve.so timeout=60\n")
+
+    # What enrolling asks of the system, answered as in fleet's scripts.sh.
+    write(DIR + "/id", "#!/bin/sh\necho 0\n", 0o755)
+    write(DIR + "/pbpaste", '#!/bin/sh\ncat "%s/clipboard"\n' % DIR, 0o755)
+    write(DIR + "/ps", "#!/bin/sh\n/bin/ps \"$@\" | awk '$4 ~ /(^|\\/)expect$/ { $2 = 1; $3 = \"??\" } { print }'\n", 0o755)
+    write(DIR + "/codesign", "#!/bin/sh\nprintf 'Executable=/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\\nCDHash=aaaa\\n' >&2\n", 0o755)
+    # As root it takes only files that root alone can change; this copy is ours.
+    write(DIR + "/stat", "#!/bin/sh\necho '0 40555'\n", 0o755)
+    write(DIR + "/enroll.exp", """set timeout 60
+spawn -noecho {*}[lrange $argv 1 end]
+expect {
+  "shows them: " { send -- "[lindex $argv 0]\\r"; exp_continue }
+  timeout { exit 98 }
+  eof {}
+}
+catch wait result
+exit [lindex $result 3]
+""")
+
+    # A Claude Code session as fleet's watch looks for one: a process of that
+    # name, and the file that it keeps about itself.
+    os.makedirs(DIR + "/home/.claude/sessions")
+    write(DIR + "/session.sh", """start="$(TZ=UTC0 LC_ALL=C /bin/ps -o lstart= -p $$)"
+printf '{"pid":%s,"sessionId":"s","name":"%s","procStart":"%s"}' $$ "$1" "$start" >"{d}/home/.claude/sessions/$$.json"
+shift
+(exec -a sudo "{s}" "$@")
+""".replace("{d}", DIR).replace("{s}", SUDO))
+
+    # The sessions stay the stand-in's: the real ones are the live tmux server's.
+    os.rename(DIR + "/bin/phone-access", DIR + "/bin/stand-in")
+    write(DIR + "/bin/phone-access", """#!/bin/sh
+real() {
+  env -i HOME="{d}/home" TMPDIR="{d}/tmp" PATH="$PATH" SC_PATHS_ENV="{d}/paths.env" PHONE_APPROVE_ROOT="{s}" \\
+    PHONE_APPROVE_SUDO_LOCAL="{d}/sudo_local" ${ENROLLING:+ID_BIN="{d}/id" PBPASTE_BIN="{d}/pbpaste" PS_BIN="{d}/ps" CODESIGN_BIN="{d}/codesign" STAT_BIN="{d}/stat"} \\
+    /bin/bash "{real}" "$@"
+}
+case "$1 ${2:-}" in
+"approvals respond") tee "{d}/answers/$$" | real "$@" ;;
+approvals\\ * | approver\\ *) real "$@" ;;
+*) exec "{d}/bin/stand-in" "$@" ;;
+esac
+""".replace("{d}", DIR).replace("{s}", STATE).replace("{real}", REAL), 0o755)
+
+
+def phone_access(*arguments, **more):
+    done = subprocess.run(
+        [DIR + "/bin/phone-access", *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90, **more)
+    return {"status": done.returncode, "text": done.stdout + done.stderr}
+
+
+def turn(on):
+    write(DIR + "/paths.env", "SC_HOST='testhost'\nSC_REMOTE_SHELL='1'\n" + ("SC_PHONE_APPROVAL='1'\n" if on else ""))
+    return {}
+
+
+def enroll(name, line, typed):
+    write(DIR + "/clipboard", line + "\n")
+    done = subprocess.run(
+        ["/usr/bin/expect", DIR + "/enroll.exp", typed, DIR + "/bin/phone-access", "approver", "add", name, "--clipboard"],
+        env={**os.environ, "ENROLLING": "1"}, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90)
+    return {"status": done.returncode, "text": done.stdout + done.stderr}
+
+
+def remove(name):
+    return phone_access("approver", "remove", name, env={**os.environ, "ENROLLING": "1"})
+
+
+def waiting():
+    return {name[:32] for name in os.listdir(STATE + "/requests") if re.fullmatch("[0-9a-f]{32}\\.req", name)}
+
+
+def watcher():
+    found = subprocess.run(["pgrep", "-f", "phone-approve.pl watch " + STATE], capture_output=True, text=True).stdout.split()
+    return [int(pid) for pid in found]
+
+
+def ask(words=(), environment=None, seconds=60, change=None, session=None):
+    """A sudo that waits. Its command line is the helper's own: `sudo ask ...`.
+    With `session` it is started by a Claude Code session of that name.
+
+    With `change`, [old, new], the request's file is rewritten before the watch
+    sees it, as a program of the same user could do. HARNESS_SIGNALS makes the
+    helper hold Ctrl+C back as sudo does while it asks.
+    """
+    before = waiting()
+    held = watcher() if change else []
+    for pid in held:
+        os.kill(pid, signal.SIGSTOP)
+    line = ["ask", STATE, str(seconds), str(os.getuid())] + [word.encode("utf-8", "surrogateescape") for word in words]
+    process = subprocess.Popen(
+        ["claude", DIR + "/session.sh", session] + line if session else ["sudo"] + line,
+        executable="/bin/bash" if session else SUDO, env={"HARNESS_SIGNALS": "sudo", **({"PATH": "/usr/bin:/bin", "TMUX_PANE": "%3"} if environment is None else environment)},
+        cwd=DIR + "/home", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    limit = time.time() + 10
+    while not waiting() - before and process.poll() is None and time.time() < limit:
+        time.sleep(0.01)
+    new = waiting() - before
+    if len(new) != 1:
+        return {"error": "no request: %s" % (process.communicate(timeout=5),)}
+    name = new.pop()
+    path = STATE + "/requests/%s.req" % name
+    with open(path, "rb") as file:
+        data = file.read()
+    asked[name] = (process, data)
+    if change:
+        os.chmod(path, 0o600)
+        with open(path, "r+b") as file:
+            assert len(change[0]) == len(change[1]) and change[0].encode() in data
+            file.write(data.replace(change[0].encode(), change[1].encode()))
+        os.chmod(path, 0o400)
+    for pid in held:
+        os.kill(pid, signal.SIGCONT)
+    return {"id": name, "request": base64.b64encode(data).decode()}
+
+
+def result(id):
+    """What the module said to sudo, or nothing yet."""
+    process, _ = asked[id]
+    if process.poll() is None:
+        return {}
+    if isinstance(process.stdout, str):
+        text = process.stdout
+    else:
+        text, log = process.communicate()
+        process.stdout, process.stderr = text, log
+    return {"status": process.returncode, "result": re.match("result=(\\S+)", text).group(1), "log": process.stderr}
+
+
+def interrupt(id):
+    asked[id][0].send_signal(signal.SIGINT)
+    return {}
+
+
+def judge(id):
+    """The module's verdict on the app's answer: for the request as it was, and
+    for each request that differs from it in one bit of one byte."""
+    _, data = asked[id]
+    [answer] = [path for path in (ANSWERS + "/" + name for name in os.listdir(ANSWERS)) if id in open(path).read()]
+    expires = re.search(rb'"expires":(\d+)', data).group(1).decode()
+
+    def decide(request):
+        with open(DIR + "/judged.req", "wb") as file:
+            file.write(request)
+        return subprocess.run(
+            [SUDO, "decide", STATE, id, DIR + "/judged.req", expires, expires, answer], capture_output=True, text=True).stdout.split()[0]
+
+    changed = [decide(data[:i] + bytes([data[i] ^ 1]) + data[i + 1:]) for i in range(len(data))]
+    return {"same": decide(data), "changed": sorted(set(changed)), "count": len(changed)}
+
+
+def drop(how):
+    """Ends the app's connection from outside, or lets it go silent, as a phone
+    without a network leaves it."""
+    with open(DIR + "/sshd.pid") as file:
+        listener = file.read().strip()
+    level, found = [listener], []
+    while level:
+        level = subprocess.run(["pgrep", "-P", ",".join(level)], capture_output=True, text=True).stdout.split()
+        found += level
+    names = {pid: subprocess.run(["ps", "-o", "comm=", "-p", pid], capture_output=True, text=True).stdout for pid in found}
+    for pid in [pid for pid in found if "sshd" in names[pid]]:
+        os.kill(int(pid), {"kill": signal.SIGKILL, "stop": signal.SIGSTOP, "go on": signal.SIGCONT}[how])
+        if how == "stop":
+            silent.append(int(pid))
+    if how == "go on":
+        silent.clear()
+    return {}
+
+
+def other(listens):
+    """A second device that takes the one place to listen."""
+    if listens:
+        process = subprocess.Popen(
+            [DIR + "/bin/phone-access", "approvals", "watch", "--json"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        others.append(process)
+        return {"text": process.stdout.readline().decode()}
+    while others:
+        process = others.pop()
+        process.stdin.close()
+        process.wait(10)
+    return {}
+
+
+VERBS = {
+    "turn": turn, "enroll": enroll, "remove": remove, "ask": ask, "result": result, "interrupt": interrupt, "judge": judge,
+    "drop": drop, "other": other, "listening": lambda: phone_access("approvals", "listening"),
+    "left": lambda: {"files": os.listdir(STATE + "/requests") + os.listdir(STATE + "/responses")},
+}
+
+
+def stop(*_):
+    for process, _data in asked.values():
+        if process.poll() is None:
+            process.kill()
+    for process in others:
+        process.kill()
+    # A test that failed in between never let them go on, and nothing else would.
+    for pid in silent:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    for pid in watcher():
+        os.kill(pid, signal.SIGKILL)
+    sys.exit(0)
+
+
+signal.signal(signal.SIGTERM, stop)
+signal.signal(signal.SIGINT, stop)
+prepare()
+write(DIR + "/ready", "")
+turns = 0
+while True:
+    path = CALLS + "/%d.json" % turns
+    if not os.path.exists(path):
+        time.sleep(0.02)
+        continue
+    with open(path) as file:
+        call = json.load(file)
+    verb = call.pop("do")
+    try:
+        answer = VERBS[verb](**call)
+    except Exception as error:  # The test says it, with the call it was about.
+        answer = {"error": repr(error)}
+    print(verb, call, "->", {key: value for key, value in answer.items() if key != "request"}, flush=True)
+    write(CALLS + "/%d.tmp" % turns, json.dumps(answer))
+    os.rename(CALLS + "/%d.tmp" % turns, CALLS + "/%d.done" % turns)
+    turns += 1
