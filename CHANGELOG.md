@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+A redesign of every screen. Pairing, keys, pinned host keys and the question
+before a paste work as before.
+
+- One theme from the icon, with light, dark and increased-contrast colours. A
+  state has its own word and symbol as well as its colour.
+- What needs you comes first, on the home screen too, across all hosts. Rows say
+  how long ago the pane last printed, and a host says how it is connected.
+- The terminal has its own 16 colours, and keeps every text readable against
+  its background. It is dark by default; Terminal Options can make it follow the
+  system.
+- The pane bar moved to the bottom, with the quick replies, keys and message
+  field. It steps aside while the phone's keyboard is up, and Hide Controls puts
+  everything away to read.
+- Adding a Mac is three steps on one screen, and starts with copying this
+  device's key.
+- A new pane that needs you is felt, not only seen.
+- Keyboard shortcuts for panes, refresh, adding and options; hover on iPad.
+- Taller keys, pane bar and send button, and lists that hold at accessibility
+  text sizes.
+
 ## 0.2.0 (2026-12-28)
 
 - A pane opens full screen, even when its window is split. A bar above the

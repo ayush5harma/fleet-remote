@@ -6,20 +6,21 @@ See every tmux session on your Macs from an iPhone or iPad, see which one is wai
 
 It is made for coding agents (Claude Code, Codex and others) that run in tmux while you are away from the desk. It connects over plain SSH, on a private network such as Tailscale or NetBird that your phone and your Mac share.
 
-<p align="center"><img src="docs/screenshots/ipad-terminal.png" width="720" alt="iPad: sessions in the sidebar, the terminal beside them"></p>
+<p align="center"><img src="docs/screenshots/ipad-terminal.png" width="720" alt="iPad: what needs you and the other sessions in the sidebar, the terminal beside them"></p>
 
 This is early software: one real iPhone, one real Mac, over Tailscale. See [what was tested](#what-was-tested).
 
 | Sessions | One pane | All panes | A message |
 | --- | --- | --- | --- |
-| <img src="docs/screenshots/iphone-sessions.png" width="190" alt="A list of sessions; the one that needs you is first"> | <img src="docs/screenshots/iphone-pane.png" width="190" alt="One pane filling the screen, with a bar to move between panes above it and one-tap answers below"> | <img src="docs/screenshots/iphone-all-panes.png" width="190" alt="The same window zoomed out to its four panes"> | <img src="docs/screenshots/iphone-message.png" width="190" alt="A message being written in a text field above the keyboard"> |
+| <img src="docs/screenshots/iphone-sessions.png" width="190" alt="A list of sessions; the one that needs you is first, in its own section"> | <img src="docs/screenshots/iphone-pane.png" width="190" alt="One pane filling the screen, with the pane bar, one-tap answers, keys and message field below it"> | <img src="docs/screenshots/iphone-all-panes.png" width="190" alt="The same window zoomed out to its four panes"> | <img src="docs/screenshots/iphone-message.png" width="190" alt="A message being written in a text field above the keyboard"> |
 
 ## What it does
 
-- Lists the tmux panes on each host, the ones that need you first, then working, then done.
+- Lists the tmux panes on each host, the ones that need you first, then working, then done, each with how long ago it last printed. The first screen shows what needs you on any host.
 - Opens one full screen, even when its window is split. One tap shows all panes and one tap goes back; others move to the next pane or to the one that is waiting.
 - Takes a message in a normal text field, with autocorrection, dictation and several lines, and types it into the pane. Or switch to raw keys, where every key goes straight to the terminal.
 - Has the keys a phone lacks: esc, tab, shift-tab, ctrl, ctrl-C, arrows and return. When a pane needs you, 1, 2, 3, y, n and esc are one tap away.
+- Has a dark terminal with colours of its own that keeps text readable, or one that follows the system (Terminal Options). **Hide Controls** puts everything below it away while you read.
 - Reconnects when the network comes back. tmux never stopped, so you are where you were.
 - Tries all of a host's networks at once and shows which one it used.
 - On iPad, keeps the sessions in a sidebar and works with a hardware keyboard.
@@ -36,9 +37,9 @@ A Mac set up by [fleet](https://github.com/ayush5harma/fleet) adds pairing by QR
 
 ## Set up a host
 
-1. In the app, tap the key button and copy **This Device's Key**.
+1. In the app, tap **+** and **Copy This Device's Key** (the key button on the first screen shows it too).
 2. On the host, add it as one line to `~/.ssh/authorized_keys`. With fleet, run `phone-access add-key`, paste it and do the step it prints.
-3. In the app, tap **+**. Scan the code that `phone-access pair` shows, or type the address, user and port.
+3. Back in **+**, scan the code that `phone-access pair` shows, paste its link, or open **Type It In** for the address, user and port.
 4. If you typed it, the app shows the host's key and asks if you trust it. Compare it with the host:
 
    ```sh
@@ -58,7 +59,7 @@ If you add a network after pairing, pair again: the link carries only the networ
 - tmux gives a window one size and one zoom, shared by everyone attached. While the phone is attached, the same window on your Mac shrinks and shows the same single pane. It goes back when you leave the terminal, or about 15 seconds after you leave the app. To keep the split view, turn off **Open Panes Full Screen** in Terminal Options. If the phone loses its network, the host has to notice first; `ClientAliveInterval 15` in its `sshd_config` makes that quick.
 - Attaching selects the pane's window for everyone who is attached to that session.
 - The app attaches again when you come back to it.
-- The message field is the first choice for agents and raw keys for everything else. Tap the button at the left of the key row to change; the app remembers your choice for each host, for agents and for everything else separately.
+- The message field is the first choice for agents and raw keys for everything else. Tap the button in the bottom left corner to change; the app remembers your choice for each host, for agents and for everything else separately.
 - To scroll back with a finger, turn on `set -g mouse on` in tmux.
 
 ## Install on your own device
@@ -89,6 +90,8 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 **On a real iPad**, the same day: installing 0.2.0, its key, pairing with a link, and the empty screens in both orientations. It was not on the private network, so no session was opened from it.
 
 **Only in the simulator:** sessions and panes on an iPad, in both orientations, and attaching again after the network drops.
+
+**The 0.3.0 design** has been seen only in the simulator, on phones 375 and 402 points wide and an 11-inch iPad.
 
 **Only in automated tests:** a changed host key, and a host without `phone-access`.
 
