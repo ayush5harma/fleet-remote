@@ -115,6 +115,14 @@ removed with it:
 
 tmux 3.1 or later is needed for this; with an older one a pane opens unzoomed.
 
+## The first screen
+
+For a pane that needs you, the app shows the end of its screen, read with
+`capture-pane -p -J`. An answer is one command on the host that reads, on its
+input, the screen the app showed, and sends the key only if the pane's
+`@fleet_state` is still `needs-you` and `capture-pane` still prints the same.
+Otherwise it exits with 3 and nothing is typed. It is never tried again.
+
 ## Messages
 
 A message is not typed into the terminal, where it would go to whatever is in

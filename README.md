@@ -16,10 +16,11 @@ This is early software: one real iPhone, one real iPad and one real Mac, over Ta
 
 ## What it does
 
-- Lists the tmux panes on each Mac, the ones that need you first, then working, then done, each with how long ago it last printed. The first screen shows what needs you on any host.
-- Opens one full screen, even when its window is split. One tap shows all panes and one tap goes back; others move to the next pane or to the one that is waiting.
+- Lists the tmux sessions of all your Macs on one screen, the ones that need you first, then working, then done, each with how long ago it last printed.
+- Shows what a waiting session asks right there, and answers it with one tap: 1, 2, 3, y, n or esc. Nothing is sent if its screen changed in the meantime.
+- Opens one full screen, even when its window is split. A strip shows every pane's state; one tap moves to another or shows them all, and one more leads to the next session that waits, on any Mac.
 - Takes a message in a normal text field, with autocorrection, dictation and several lines, and types it into the pane. Or switch to raw keys, where every key goes straight to the terminal.
-- Has the keys a phone lacks: esc, tab, shift-tab, ctrl, ctrl-C, arrows and return. When a pane needs you, 1, 2, 3, y, n and esc are one tap away, and the other keys wait behind one button.
+- Has the keys a phone lacks: esc, tab, shift-tab, ctrl, ctrl-C, arrows and return. When a pane needs you, 1, 2, 3, y, n and esc are one tap away; the other keys wait behind one button.
 - Has a dark terminal with colours of its own that keeps text readable, or one that follows the system (Terminal Options). **Hide Controls** puts everything below it away while you read.
 - Shows you a waiting `sudo` on a Mac that is set up for it, and approves that one command with Face ID. See [Approve sudo](#approve-sudo).
 - Reconnects when the network comes back. tmux never stopped, so you are where you were.
