@@ -14,6 +14,7 @@ struct RootView: View {
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
             case .add: AddHostView()
+            case .scan: AddHostView(startsScanning: true)
             case .key: DeviceKeyView()
             case .mac(let id):
                 if let host = model.host(id) { MacSheet(host: host) }

@@ -1,5 +1,6 @@
 import FleetRemoteKit
 import SwiftUI
+import VisionKit
 
 extension View {
     /// One loop for each host, hung on the list: a row's own task ends when the
@@ -74,14 +75,47 @@ struct NoHostsView: View {
         }
     }
 
+    /// Both halves of pairing on the first screen, in the order they are done.
     private var empty: some View {
-        ContentUnavailableView {
-            Label("No Macs Yet", systemImage: "desktopcomputer")
-        } description: {
-            Text("Add a Mac that is on the same private network as this \(Device.name).")
-        } actions: {
-            Button("Add a Mac") { model.sheet = .add }.buttonStyle(.prominent)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Add your Mac, on the same private network as this \(Device.name).")
+                    .foregroundStyle(.secondary)
+                step(1, "Let the Mac accept this device") {
+                    Text("On a Mac set up by fleet, run `phone-access add-key`, paste the key and do the step it prints.")
+                    if case .success(let key) = model.key {
+                        CopyKeyButton(line: key.authorizedKeysLine, title: "Copy This Device's Key")
+                            .buttonStyle(.prominent)
+                    } else {
+                        Button("This Device's Key", systemImage: "key") { model.sheet = .key }
+                            .buttonStyle(.prominent)
+                    }
+                }
+                step(2, "Pair") {
+                    Text("Run `phone-access pair`. It shows a code to scan and a link to paste.")
+                    if DataScannerViewController.isSupported {
+                        Button("Scan the Code", systemImage: "qrcode.viewfinder") { model.sheet = .scan }
+                            .buttonStyle(.prominent)
+                    }
+                    Button("Paste a Link or Type It In", systemImage: "link") { model.sheet = .add }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                }
+            }
+            .padding()
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity)
         }
+    }
+
+    private func step(_ number: Int, _ title: LocalizedStringKey, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            StepTitle(number: number, title: title)
+            content()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.card), in: .rect(cornerRadius: 22))
     }
 }
 

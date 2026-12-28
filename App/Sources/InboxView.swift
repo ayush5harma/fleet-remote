@@ -76,10 +76,11 @@ struct InboxView: View {
             hasSettled = !Task.isCancelled
         }
         .refreshable { await refreshAll(model.hosts) }
-        .overlay { if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } }
+        // Two columns have it beside the list, also when the list is shut.
+        .overlay { if !inSidebar, model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } }
         .navigationTitle("Sessions")
         // With a subtitle the bar otherwise sets the title small.
-        .navigationBarTitleDisplayMode(.large)
+        .toolbarTitleDisplayMode(.inlineLarge)
         .navigationSubtitle(model.hosts.isEmpty ? "" : subtitle(of: inbox))
         .background {
             RefreshShortcut { await refreshAll(model.hosts) }
