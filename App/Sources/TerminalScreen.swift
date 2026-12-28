@@ -102,8 +102,12 @@ struct TerminalScreen: View {
             // Under the keyboard as well, whose corners are round, and beside a
             // camera area (a large iPhone on its side showed a white strip there).
             // Not under a sidebar: that is translucent and would take its colour.
-            // Nor under the bar beside one, which the system colours.
-            .background { Color(.terminalGround).ignoresSafeArea(edges: width == .compact ? .all : [.bottom, .trailing]) }
+            // Nor under the bar beside one in light, which the system colours:
+            // in dark it was a black band over the terminal.
+            .background {
+                Color(.terminalGround).ignoresSafeArea(
+                    edges: width == .compact ? .all : systemScheme == .dark && scheme == .dark ? [.top, .bottom, .trailing] : [.bottom, .trailing])
+            }
             .environment(\.colorScheme, scheme)
     }
 

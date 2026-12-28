@@ -207,7 +207,7 @@ private struct NeedCard: View {
             .accessibilityValue(Text(PaneState.needsYou.word))
             .accessibilityHint("Opens the session")
             .accessibilityAddTraits(isOpen ? .isSelected : [])
-            if !inSidebar, let host, let screen { answers(host, screen) }
+            if !isOpen, let host, let screen { answers(host, screen) }
         }
         .padding(14)
         .modifier(CardGround(isOpen: isOpen, edge: Color(.needsYou)))
@@ -221,14 +221,14 @@ private struct NeedCard: View {
     @ViewBuilder
     private func excerpt(_ screen: PaneScreen) -> some View {
         // The sidebar has room for the line that asks.
-        let lines = inSidebar ? Array(screen.lines.filter(\.isQuestion).suffix(1)) : screen.lines
+        let lines = isOpen ? Array(screen.lines.filter(\.isQuestion).suffix(1)) : screen.lines
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: 2) {
-                if !screen.isWhole, !inSidebar { Text("Open to read all of it.").foregroundStyle(.secondary) }
+                if !screen.isWhole, !isOpen { Text("Open to read all of it.").foregroundStyle(.secondary) }
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     Text(verbatim: line.text)
                         .foregroundStyle(line.isQuestion ? PaneState.needsYou.color : Color(.terminalText))
-                        .lineLimit(inSidebar ? 1 : nil)
+                        .lineLimit(isOpen ? 1 : nil)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -265,9 +265,11 @@ private struct AnswerButtons: View {
     let title: String
     let isOn: Bool
     let send: (QuickReply) -> Void
+    @State private var width = 320.0
 
     var body: some View {
-        let columns = typeSize.isAccessibilitySize ? 3 : QuickReply.allCases.count
+        // Six of 44 points do not fit a narrow sidebar.
+        let columns = typeSize.isAccessibilitySize || width < 294 ? 3 : QuickReply.allCases.count
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
             ForEach(QuickReply.allCases, id: \.self) { reply in
                 let word = reply == .escape ? "esc" : reply.rawValue
@@ -288,6 +290,7 @@ private struct AnswerButtons: View {
                 .accessibilityIdentifier("answer-\(word)")
             }
         }
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
         .disabled(!isOn)
         .opacity(isOn ? 1 : 0.45)
     }

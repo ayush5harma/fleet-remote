@@ -145,7 +145,11 @@ private struct NothingOpen: View {
     var body: some View {
         // With no Mac there is nothing in the sidebar to choose, and the sidebar
         // may be shut.
-        if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } else { choose }
+        Group {
+            if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } else { choose }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.ground))
     }
 
     private var choose: some View {

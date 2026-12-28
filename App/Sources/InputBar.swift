@@ -15,8 +15,9 @@ struct InputBar: View {
     /// What the keyboard takes of it.
     let covered: Double
     @State private var width = 0.0
-    /// The owner's choice to have the keys out.
-    @AppStorage("keysWithQuickReplies") private var keysWanted = false
+    /// The owner's choice to have the keys out. Not the one of 0.4.0, whose
+    /// keys stood under the panes: carried over, it hid the strip.
+    @AppStorage("keysTray") private var keysWanted = false
     @Environment(AppModel.self) private var model
 
     private var needsYou: Bool { controller.shownPane?.state == .needsYou }
