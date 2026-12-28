@@ -62,7 +62,15 @@ tm select-window -t work:shell
 # Plays the network failing: every connection dies and nothing listens for a
 # few seconds, then the same host is back.
 (
-  while [ ! -f "$scratch/drop" ]; do sleep 0.3; done
+  while [ ! -f "$scratch/drop" ]; do
+    # The size the app asked for, and the one tmux draws for.
+    if [ -f "$scratch/measure" ]; then
+      asked=$(stty -f "$(tm list-clients -F '#{client_tty}' | head -1)" size)
+      echo "$asked, tmux $(tm list-clients -F '#{client_height} #{client_width}' | head -1)" >>"$scratch/sizes"
+      rm "$scratch/measure"
+    fi
+    sleep 0.3
+  done
   pid=$(cat "$scratch/sshd.pid")
   children=$(pgrep -P "$pid" || true)
   kill "$pid" $children 2>/dev/null || true
@@ -95,6 +103,9 @@ for expected in composed-12 typed-42 after-49 again-64 cancelled-81 pasted-9 sec
   if grep -qx "$expected" <<<"$screen"; then echo "arrived in tmux: $expected"; else echo "MISSING in tmux: $expected"; status=1; fi
 done
 [ "$(grep -cx pasted-9 <<<"$screen")" -le 1 ] || { echo "the refused paste ran"; status=1; }
+echo "sizes: $(sort "$scratch/sizes" | uniq -c | tr -s ' ' | tr '\n' ';')"
+[ "$(wc -l <"$scratch/sizes")" -eq 8 ] && awk -F', tmux ' '$1 != $2 { bad = 1 } END { exit bad }' "$scratch/sizes" ||
+  { echo "tmux drew for another size than the app's"; status=1; }
 # The app is gone by now, and nothing told the host to zoom out.
 layout=$(tm display-message -p -t "$release" '#{window_zoomed_flag} of #{window_panes} panes')
 echo "zoomed after the app ended: $layout"

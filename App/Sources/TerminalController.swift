@@ -43,6 +43,7 @@ final class TerminalController {
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var networkWatch: Task<Void, Never>?
     @ObservationIgnored private var pause: Task<Void, Never>?
+    @ObservationIgnored private var settling: Task<Void, Never>?
     @ObservationIgnored private var input: AsyncStream<Input>.Continuation?
     @ObservationIgnored private var size = TerminalSize(columns: 80, rows: 24)
     @ObservationIgnored weak var composer: UITextView?
@@ -106,6 +107,7 @@ final class TerminalController {
         loop?.cancel()
         networkWatch?.cancel()
         pause?.cancel()
+        settling?.cancel()
         input?.finish()
         closeView()
     }
@@ -357,17 +359,24 @@ final class TerminalController {
     /// The user's choice, remembered for this host and kind of pane.
     func choose(_ mode: InputMode) {
         Setting.setInputMode(mode, on: host.id, agent: shownPane?.runsAgent == true)
-        let wasTyping = isTyping
         use(mode)
-        // The new text field exists only after the next layout.
-        if wasTyping { Task { startTyping() } }
     }
 
+    /// The keyboard passes straight from the terminal to the message field and
+    /// back. If it closed in between, the terminal would change size twice.
     private func use(_ mode: InputMode) {
         guard inputMode != mode else { return }
-        inputMode = mode
+        let wasTyping = isTyping
         view.takesKeys = mode == .keys
-        if mode == .composer { _ = view.resignFirstResponder() }
+        if wasTyping, mode == .keys { _ = view.becomeFirstResponder() }
+        inputMode = mode
+        guard mode == .composer else { return }
+        guard wasTyping else { return }
+        Task {
+            // The field exists only after the next layout.
+            for _ in 0..<10 where composer?.window == nil { try? await Task.sleep(for: .milliseconds(20)) }
+            if inputMode == .composer, composer?.becomeFirstResponder() != true { _ = view.resignFirstResponder() }
+        }
     }
 
     private var isTyping: Bool { view.isFirstResponder || composer?.isFirstResponder == true }
@@ -389,8 +398,18 @@ final class TerminalController {
         let new = TerminalSize(columns: columns, rows: rows)
         guard new != size else { return }
         size = new
-        input?.yield(.resize(new))
+        settling?.cancel()
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: Self.settlesAfter)
+            guard !Task.isCancelled, let self else { return }
+            input?.yield(.resize(size))
+        }
     }
+
+    /// A layout can pass through several sizes at once, and only the last one
+    /// may reach the host: tmux 3.8 missed every size that came within 60 ms of
+    /// another, and went on drawing for the one before.
+    private static let settlesAfter = Duration.milliseconds(200)
 
     func toggleControl() {
         controlIsDown.toggle()

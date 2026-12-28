@@ -62,9 +62,18 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["composer-send"].tap()
         pause(1)
         XCTAssertEqual(composer.value as? String ?? "", "")
-        app.buttons["input-mode"].tap()
-        XCTAssertTrue(composer.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard moves on to the terminal")
+        for round in 1...4 {
+            app.buttons["input-mode"].tap()
+            XCTAssertTrue(composer.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard moves on to the terminal")
+            try measure()
+            guard round < 4 else { break }
+            app.buttons["input-mode"].tap()
+            XCTAssertTrue(composer.waitForExistence(timeout: 5))
+            try measure()
+            XCTAssertTrue(app.keyboards.firstMatch.exists, "and back to the message")
+        }
+        try measure()
         app.typeText("echo typed-$((6*7))\n")
         // Control applies to the next key only: this must interrupt sleep, and
         // the line after it must arrive as plain text.
@@ -92,6 +101,15 @@ final class WalkthroughTests: XCTestCase {
         try pasteAsksFirst()
         aLinkPosingAsASavedMacIsStopped()
         saveAppSwitcher()
+    }
+
+    /// scripts/ui-test.sh compares the terminal's size with tmux's.
+    private func measure() throws {
+        pause(1.5)
+        let mark = URL(filePath: values["SCRATCH_DIR"]!).appending(path: "measure")
+        try "now".write(to: mark, atomically: true, encoding: .utf8)
+        for _ in 0..<20 where FileManager.default.fileExists(atPath: mark.path) { pause(0.3) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mark.path))
     }
 
     private func movesBetweenPanes() throws {
