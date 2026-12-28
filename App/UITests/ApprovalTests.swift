@@ -169,7 +169,9 @@ final class ApprovalTests: ApprovalTestCase {
         }
         XCTAssertTrue(approveButton.isEnabled)
 
-        // Then to the last line, by the distance that is left to it.
+        // Then to the last line, by the distance that is left to it. A drag that
+        // is let go of at once runs on for more than twice its length, so close
+        // to the line it holds first.
         let line: CGFloat = values["TEXT_SIZE"] == nil ? 22 : 60
         var last: CGRect { CGRect(x: command.frame.minX, y: command.frame.maxY - line, width: 90, height: line) }
         for _ in 0..<60 {
@@ -178,7 +180,7 @@ final class ApprovalTests: ApprovalTestCase {
             let middle = scrolls.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             middle.press(
                 forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: min(max(distance, -200), 200))),
-                withVelocity: .fast, thenHoldForDuration: 0.1)
+                withVelocity: .fast, thenHoldForDuration: abs(distance) > 700 ? 0 : 0.6)
         }
         XCTAssertTrue(visible.contains(last))
         XCTAssertGreaterThan(try brightShare(of: last), 0.02, "the last line is drawn")
