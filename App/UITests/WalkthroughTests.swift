@@ -30,8 +30,7 @@ final class WalkthroughTests: XCTestCase {
             app.navigationBars.buttons.element(boundBy: 0).tap()
             let card = app.buttons["waiting-Approve the release plan?"]
             XCTAssertTrue(card.waitForExistence(timeout: 10))
-            pause(1)
-            save("home")
+            try answersFromTheList()
             card.tap()
         } else {
             save("home")
@@ -334,6 +333,21 @@ final class WalkthroughTests: XCTestCase {
         corner.press(forDuration: 0.2, thenDragTo: corner.withOffset(distance))
         pause(3)
         save("window-\(Int(app.windows.firstMatch.frame.width))x\(Int(app.windows.firstMatch.frame.height))")
+    }
+
+    /// One tap on a card sends one key to its pane, which scripts/ui-test.sh
+    /// looks for, and the same question takes no second one.
+    private func answersFromTheList() throws {
+        let one = app.buttons["Answer 1 to Fix the flaky test"]
+        XCTAssertTrue(one.waitForExistence(timeout: 20), "the card shows what is asked, and the answers")
+        waitUntilEnabled(one)
+        pause(1)
+        save("home")
+        one.tap()
+        XCTAssertTrue(app.staticTexts["Sent 1"].waitForExistence(timeout: 10))
+        XCTAssertFalse(one.isEnabled, "the question is answered")
+        try "1".write(to: URL(filePath: values["SCRATCH_DIR"]!).appending(path: "answered"), atomically: true, encoding: .utf8)
+        save("answered")
     }
 
     /// The keys are one tap away, in place of the panes and without a second

@@ -22,6 +22,9 @@ struct InboxView: View {
     let inSidebar: Bool
     /// The order the waiting ones were first seen in, which they keep.
     @State private var order: [Inbox.Item.ID] = []
+    /// Off for a moment after the cards changed, so that an answer cannot land
+    /// on what has only just moved under the finger.
+    @State private var hasSettled = false
 
     var body: some View {
         let inbox = model.inbox
@@ -37,7 +40,9 @@ struct InboxView: View {
                 if !waiting.isEmpty {
                     SectionHead("Needs You", symbol: PaneState.needsYou.symbol, color: PaneState.needsYou.color, count: waiting.count)
                     ForEach(waiting) { item in
-                        NeedCard(item: item, isOpen: isOpen(item), kind: inSidebar ? "pane" : "waiting")
+                        NeedCard(
+                            item: item, isOpen: isOpen(item), kind: inSidebar ? "pane" : "waiting", inSidebar: inSidebar,
+                            hasSettled: hasSettled)
                     }
                 }
                 if !inbox.working.isEmpty {
@@ -62,15 +67,46 @@ struct InboxView: View {
         .background(Color(.ground))
         .onChange(of: inbox.needsYou.map(\.id), initial: true) { order = inbox.needsYou(keeping: order).map(\.id) }
         .keepsRefreshing(model.hosts)
+        // A loop for each Mac with a pane that waits, so that a slow one holds
+        // up only itself. The others are not asked for anything more.
+        .task(id: waiting.map(\.id)) { await keepReading(Set(waiting.map(\.host))) }
+        .task(id: shape(of: waiting)) {
+            hasSettled = false
+            try? await Task.sleep(for: .milliseconds(700))
+            hasSettled = !Task.isCancelled
+        }
         .refreshable { await refreshAll(model.hosts) }
         .overlay { if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } }
         .navigationTitle("Sessions")
+        // With a subtitle the bar otherwise sets the title small.
+        .navigationBarTitleDisplayMode(.large)
         .navigationSubtitle(model.hosts.isEmpty ? "" : subtitle(of: inbox))
         .background {
             RefreshShortcut { await refreshAll(model.hosts) }
             KeyShortcut()
         }
         .toolbar { MainToolbar() }
+    }
+
+    /// What decides where each card and its answers stand.
+    private func shape(of waiting: [Inbox.Item]) -> [String] {
+        waiting.map { item in
+            let lines = model.host(item.host)?.screens[item.pane.id]?.lines.map(\.text) ?? []
+            return "\(item.host) \(item.pane.id) \(lines.joined(separator: "\n"))"
+        }
+    }
+
+    private func keepReading(_ ids: Set<RemoteHost.ID>) async {
+        await withTaskGroup(of: Void.self) { group in
+            for host in ids.compactMap(model.host) {
+                group.addTask {
+                    while !Task.isCancelled {
+                        await host.readScreens()
+                        try? await Task.sleep(for: .seconds(4))
+                    }
+                }
+            }
+        }
     }
 
     private func isOpen(_ item: Inbox.Item) -> Bool {
@@ -135,39 +171,124 @@ private struct CardGround: ViewModifier {
     }
 }
 
-/// A session that waits for the user.
+/// A session that waits for the user: the way into it, what it asks, and the
+/// answers. The sidebar shows the question only; the terminal is beside it.
 private struct NeedCard: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
     let item: Inbox.Item
     let isOpen: Bool
     let kind: String
+    let inSidebar: Bool
+    let hasSettled: Bool
+
+    private var host: HostModel? { model.host(item.host) }
 
     var body: some View {
-        Button {
-            model.open(item)
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                TitleLine(title: item.pane.rowTitle, date: item.pane.activity, weight: .semibold)
-                Text(place)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                if let step = item.pane.planStep { PlanBar(step: step) }
+        let screen = host?.screens[item.pane.id]
+        VStack(spacing: 10) {
+            Button {
+                model.open(item)
+            } label: {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        TitleLine(title: item.pane.rowTitle, date: item.pane.activity, weight: .semibold)
+                        Text(place).font(.footnote).foregroundStyle(.secondary)
+                        if let step = item.pane.planStep { PlanBar(step: step) }
+                    }
+                    if let screen { excerpt(screen) }
+                }
+                .contentShape(.rect)
             }
-            .padding(14)
-            .contentShape(.rect)
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("\(kind)-\(item.pane.displayTitle)")
+            .accessibilityValue(Text(PaneState.needsYou.word))
+            .accessibilityHint("Opens the session")
+            .accessibilityAddTraits(isOpen ? .isSelected : [])
+            if !inSidebar, let host, let screen { answers(host, screen) }
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("\(kind)-\(item.pane.displayTitle)")
-        .accessibilityValue(Text(PaneState.needsYou.word))
-        .accessibilityHint("Opens the session")
-        .accessibilityAddTraits(isOpen ? .isSelected : [])
+        .padding(14)
         .modifier(CardGround(isOpen: isOpen, edge: Color(.needsYou)))
     }
 
     private var place: String {
         [item.hostName, item.pane.command, isOpen ? "open now" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// The terminal's own lines, on its own dark ground in either appearance.
+    @ViewBuilder
+    private func excerpt(_ screen: PaneScreen) -> some View {
+        // The sidebar has room for the line that asks.
+        let lines = inSidebar ? Array(screen.lines.filter(\.isQuestion).suffix(1)) : screen.lines
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                if !screen.isWhole, !inSidebar { Text("Open to read all of it.").foregroundStyle(.secondary) }
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(verbatim: line.text)
+                        .foregroundStyle(line.isQuestion ? PaneState.needsYou.color : Color(.terminalText))
+                        .lineLimit(inSidebar ? 1 : nil)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .font(.footnote.monospaced())
+            .multilineTextAlignment(.leading)
+            // iOS keeps a picture of the app for its switcher, on disk.
+            .privacySensitive()
+            .redacted(reason: scenePhase == .active ? [] : .privacy)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(Color(.terminalGround), in: .rect(cornerRadius: 14))
+            .environment(\.colorScheme, .dark)
+            .accessibilityIdentifier("question")
+        }
+    }
+
+    @ViewBuilder
+    private func answers(_ host: HostModel, _ screen: PaneScreen) -> some View {
+        let pane = item.pane.id
+        if let note = host.notes[pane] {
+            Text(note).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        if screen.isWhole {
+            AnswerButtons(title: item.pane.rowTitle, isOn: hasSettled && host.isOpenToAnswer(pane)) { reply in
+                Task { await host.answer(reply, in: pane) }
+            }
+        }
+    }
+}
+
+/// Six answers in a row, in two where large text needs them.
+private struct AnswerButtons: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let title: String
+    let isOn: Bool
+    let send: (QuickReply) -> Void
+
+    var body: some View {
+        let columns = typeSize.isAccessibilitySize ? 3 : QuickReply.allCases.count
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
+            ForEach(QuickReply.allCases, id: \.self) { reply in
+                let word = reply == .escape ? "esc" : reply.rawValue
+                Button {
+                    send(reply)
+                } label: {
+                    Text(word)
+                        .font(.body.weight(.semibold).monospaced())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color(.cardRaised), in: .capsule)
+                        .contentShape(.capsule)
+                        .hoverEffect(.highlight)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Answer \(word) to \(title)")
+                .accessibilityIdentifier("answer-\(word)")
+            }
+        }
+        .disabled(!isOn)
+        .opacity(isOn ? 1 : 0.45)
     }
 }
 

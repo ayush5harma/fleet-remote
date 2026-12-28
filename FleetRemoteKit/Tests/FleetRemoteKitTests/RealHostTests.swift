@@ -155,6 +155,46 @@
             await client.disconnect()
         }
 
+        /// An answer from the list reaches the pane only while it still waits
+        /// and still shows what was read, and only once.
+        @Test func anAnswerGoesOnlyToTheScreenThatWasRead() async throws {
+            guard let scratch = try ScratchHost(phoneAccess: true) else { return }
+            try scratch.tmux("send-keys", "-t", "scratch", "clear; printf '\\nRetry it?\\n'; cat", "Enter")
+            try scratch.tmux("set-option", "-p", "-t", "scratch", "@fleet_state", "needs-you")
+            let client = scratch.client()
+            let pane = try #require(try await client.sessions().panes.first).id
+            var screen = try await client.screen(of: pane)
+            for _ in 0..<50 where !screen.lines.contains(where: { $0.text == "Retry it?" }) {
+                try await Task.sleep(for: .milliseconds(100))
+                screen = try await client.screen(of: pane)
+            }
+            func pressed() throws -> Int {
+                try scratch.tmux("capture-pane", "-p", "-t", pane).split(separator: "\n").filter { $0.hasPrefix("1") }.count
+            }
+
+            // Something else is on the screen by now.
+            try scratch.tmux("send-keys", "-t", pane, "no", "Enter")
+            try await Task.sleep(for: .milliseconds(300))
+            await #expect(throws: HostClient.Failure.paneChanged) {
+                try await client.answer(.one, in: pane, showing: screen)
+            }
+            #expect(try pressed() == 0)
+
+            // The same screen, and it waits no more.
+            screen = try await client.screen(of: pane)
+            try scratch.tmux("set-option", "-p", "-t", pane, "@fleet_state", "working")
+            await #expect(throws: HostClient.Failure.paneChanged) {
+                try await client.answer(.one, in: pane, showing: screen)
+            }
+            #expect(try pressed() == 0)
+
+            try scratch.tmux("set-option", "-p", "-t", pane, "@fleet_state", "needs-you")
+            try await client.answer(.one, in: pane, showing: screen)
+            for _ in 0..<50 where try pressed() == 0 { try await Task.sleep(for: .milliseconds(100)) }
+            #expect(try pressed() == 1)
+            await client.disconnect()
+        }
+
         @Test func aDetachEndsQuietlyAndADropThrows() async throws {
             guard let scratch = try ScratchHost(phoneAccess: false) else { return }
             let client = scratch.client()

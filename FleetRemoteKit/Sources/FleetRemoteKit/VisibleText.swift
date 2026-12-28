@@ -16,6 +16,8 @@ public struct VisibleText: Hashable, Sendable {
         case all
         /// At either end, and those that follow another.
         case easilyMissed
+        /// None, where spaces only lay a screen out.
+        case never
     }
 
     public private(set) var runs: [Run] = []
@@ -37,7 +39,7 @@ public struct VisibleText: Hashable, Sendable {
             let mark: String?
             if scalar == " " {
                 let missed = index == 0 || index == scalars.count - 1 || isSpace(index - 1) || isSpace(index + 1)
-                mark = spaces == .all || missed ? "\u{2423}" : nil
+                mark = spaces == .all || spaces == .easilyMissed && missed ? "\u{2423}" : nil
             } else {
                 accents = scalar.isAccent ? accents + 1 : 0
                 // Piled up, they cover the lines above and below.
