@@ -155,6 +155,18 @@ final class WalkthroughTests: XCTestCase {
             XCTAssertTrue(app.buttons["key-Up"].exists, "the keys stay out, \(name)")
         }
         app.buttons["keys-toggle"].tap()
+        // A sheet of the terminal's stays open while the screen is made anew.
+        app.buttons["terminal-more"].tap()
+        let options = app.collectionViews.buttons["Terminal Options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.tap()
+        for (name, way) in ways {
+            XCUIDevice.shared.orientation = way
+            pause(1)
+            XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10), "Terminal Options stays open, \(name)")
+        }
+        app.buttons["Done"].tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
         if values["FOLD"] != nil, #available(iOS 27.1, *), let hinge = XCUIDevice.shared.hinge {
             for (name, angle) in [("open", CGFloat(3.14159)), ("half", 1.5708), ("closed", 0), ("open-again", 3.14159)] {
                 hinge.angle = angle

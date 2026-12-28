@@ -54,6 +54,9 @@ final class TerminalController {
     /// What had the keyboard left the window: a turn or a fold that changes the
     /// width's class makes the screen anew, and nothing would focus it.
     @ObservationIgnored private var hadKeyboard = false
+    /// Whether Terminal Options is open. A screen made anew by a turn (a large
+    /// iPhone, on its side, has two columns) closed a sheet of its own.
+    var showsOptions = false
     /// Every message field made. A change between the narrow and the wide layout
     /// makes several, so the composer is the one that is on screen.
     @ObservationIgnored let composers = NSHashTable<UITextView>.weakObjects()

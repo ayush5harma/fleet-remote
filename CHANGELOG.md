@@ -12,8 +12,11 @@ pasting changed.
 - With iPhone Duo half open and the fold across the screen, the terminal stays
   above the fold and the controls begin under it. This has not run on a
   folding device yet.
-- The session, what was written, hidden controls and the keyboard stay through
-  a turn or a resize, also one that changes the screen to two columns.
+- The session, what was written, hidden controls, the keyboard and an open
+  Terminal Options stay through a turn or a resize, also one that changes the
+  screen to two columns.
+- Fixed: a large iPhone on its side showed a white strip beside the terminal,
+  at the camera area.
 - On iPhone Duo's outer screen, Cancel and Add stay while a Mac is typed in.
 - More has Previous Pane and Next Pane, for where the pane bar is away.
 - Fixed: the key row kept its "more" mark over tab after a turn had made room

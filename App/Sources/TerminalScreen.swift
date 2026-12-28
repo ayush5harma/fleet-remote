@@ -10,7 +10,6 @@ struct TerminalScreen: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @AppStorage(.coversTerminal) private var coversTerminal
     @AppStorage(TerminalAppearance.key) private var appearance = TerminalAppearance.dark
-    @State private var showsOptions = false
     /// The column's height under the bars and the keyboard too, so that neither
     /// changes what it decides.
     @State private var height = 0.0
@@ -39,7 +38,7 @@ struct TerminalScreen: View {
             // status bar white over the light sidebar too, app name and all
             // (seen on an iPad in light mode).
             .toolbarColorScheme(width == .compact ? appearance.scheme : nil, for: .navigationBar)
-            .sheet(isPresented: $showsOptions) {
+            .sheet(isPresented: $controller.showsOptions) {
                 TerminalOptionsView(controller: controller, mayBeHalfHeight: width == .compact)
             }
             // The states behind the pane bar and the quick replies.
@@ -85,10 +84,11 @@ struct TerminalScreen: View {
                     .readsFold($fold)
                     .ignoresSafeArea()
             }
-            // Under the keyboard as well, whose corners are round, but not under
-            // a sidebar: that is translucent and would take its colour. Nor
-            // under the bar beside one, which the system colours.
-            .background { Color(.terminalGround).ignoresSafeArea(edges: width == .compact ? .all : .bottom) }
+            // Under the keyboard as well, whose corners are round, and beside a
+            // camera area (a large iPhone on its side showed a white strip there).
+            // Not under a sidebar: that is translucent and would take its colour.
+            // Nor under the bar beside one, which the system colours.
+            .background { Color(.terminalGround).ignoresSafeArea(edges: width == .compact ? .all : [.bottom, .trailing]) }
             .environment(\.colorScheme, scheme)
     }
 
@@ -165,7 +165,7 @@ struct TerminalScreen: View {
                     }
                 }
             }
-            Button("Terminal Options", systemImage: "textformat.size") { showsOptions = true }
+            Button("Terminal Options", systemImage: "textformat.size") { controller.showsOptions = true }
         }
         .accessibilityIdentifier("terminal-more")
     }
@@ -197,7 +197,7 @@ struct TerminalScreen: View {
     private var shortcuts: some View {
         ZStack {
             Button("Hide or Show Controls") { toggleControls() }.keyboardShortcut("\\", modifiers: .command)
-            Button("Terminal Options") { showsOptions = true }.keyboardShortcut(",", modifiers: .command)
+            Button("Terminal Options") { controller.showsOptions = true }.keyboardShortcut(",", modifiers: .command)
             Group {
                 Button("Show Previous Pane") { controller.control(.select, pane: controller.window?.neighbour(-1)) }
                     .keyboardShortcut("[", modifiers: .command)
