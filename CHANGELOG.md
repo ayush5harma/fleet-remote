@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (unreleased)
 
 - Approve a waiting `sudo` on a Mac with Face ID, one command at a time, where
   fleet's phone approval is on. It shows the whole request and warns about what
