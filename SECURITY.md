@@ -48,8 +48,12 @@ guaranteed response time.
   shows all of it as plain text, names characters that hide or reorder others,
   warns about what is missing, and enables Approve only after a second and after
   you have reached the end. A request that names another Mac than the one it came
-  from cannot be approved. What is shown is the command, not the file that will
-  run: read fleet's [phone approval](https://github.com/ayush5harma/fleet/blob/main/docs/phone-approval.md)
+  from cannot be approved. **One thing it cannot see:** started through a link
+  named `sudoedit`, `sudo` lets the caller's editor change the files it is given
+  instead of running them, and a request of protocol version 1 does not say so.
+  Until the Mac refuses to ask for those, "Run this" can also mean "edit this".
+  What is shown is the command, not the file that will run: read fleet's
+  [phone approval](https://github.com/ayush5harma/fleet/blob/main/docs/phone-approval.md)
   before you rely on it.
 - **The app switcher.** iOS keeps a picture of the app when it leaves the screen.
   The terminal is covered first, unless you turn that off in Terminal Options.

@@ -59,6 +59,8 @@ If you add a network after pairing, pair again: the link carries only the networ
 
 A `sudo` in a session you cannot reach waits for a password that nobody types. On a Mac where the owner turned on fleet's [phone approval](https://github.com/ayush5harma/fleet/blob/main/docs/phone-approval.md), the app shows that `sudo` while it is open: the exact command, who it runs as, the folder, the program that started it and the variables that can change it. **Approve** asks for Face ID and signs that one request. **Deny**, or no answer, lets `sudo` go on to ask at the Mac as before. No password is stored on the phone or sent.
 
+<p align="center"><img src="docs/screenshots/iphone-approve.png" width="190" alt="A waiting sudo: the command, who it runs as, the folder, the program that started it, and Deny and Approve"> <img src="docs/screenshots/iphone-approve-warnings.png" width="190" alt="A request with warnings: it was cut, passes on hidden variables, and holds characters that hide or imitate others"></p>
+
 **It covers `sudo` and nothing else.** Not the password windows of macOS, not `su`, not SSH passphrases or the keychain.
 
 1. Open the Mac in the app and tap the shield. It is there only if the Mac asks phones.
@@ -72,7 +74,7 @@ Good to know:
 - One approval is for one `sudo`. Only a Mac with fleet's `sudoRemembers` turned on also lets the next ones in that terminal through, for five minutes.
 - Adding or changing a face or finger on the device ends the key. The app says so; make a new one and enroll it again.
 - The same screen turns listening off for that Mac and lists every key that can approve there. Remove any you do not know.
-- Added the Mac by hand? If the app says it cannot tell whose request it is, pair once with the code that `phone-access pair` shows.
+- Added the Mac by hand? If the app says that a request comes from another Mac, pair once with the code that `phone-access pair` shows.
 
 ## Good to know
 
