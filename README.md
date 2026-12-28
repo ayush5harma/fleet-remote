@@ -66,7 +66,7 @@ If you add a network after pairing, pair again: the link carries only the networ
 
 There is no App Store version. There are two ways, and both sign the app with your own Apple account.
 
-**Build it with your team.** You need Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+**Build it with your team.** You need Xcode 27.1 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 1. Add your Apple account in Xcode's settings, under Accounts. A free one works.
 2. Run `scripts/generate-project.sh`, then `open FleetRemote.xcodeproj`.
@@ -98,6 +98,8 @@ Version 0.3.0, on 28 December 2026, against one Mac with fleet's `phone-access`,
 **Only in automated tests:** a changed host key, and a host without `phone-access`.
 
 **Not at all:** NetBird from device to device, dictation, a hardware keyboard, and a Linux host. Messages were sent to shells, not yet to a running Claude Code.
+
+**0.3.1, on a device:** nothing yet. Its layout has run in simulators only, and iPhone Duo's half-open layout has not run anywhere: the simulator refuses to move the hinge from a test.
 
 ## More
 

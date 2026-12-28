@@ -1,0 +1,79 @@
+/// Which controls stand in which row under the terminal, decided by the room
+/// there is and by nothing else: no device, idiom or orientation.
+public struct ControlsLayout: Equatable, Sendable {
+    public enum Item: Sendable { case panes, replies, keys, message }
+
+    /// Top to bottom. The last row is the one the thumb is on.
+    public let rows: [[Item]]
+    /// The title bar gives its height to the terminal. The row then needs its
+    /// own way to put the keyboard down.
+    public let hidesTopBar: Bool
+    /// The keys are folded away, and a button beside the message brings them.
+    public let offersKeys: Bool
+    /// Where the controls stop growing, or nil where the sides are needed.
+    public let widest: Double?
+
+    /// Under this a window is a phone on its side, or as low as one: with four
+    /// rows of controls the terminal had 5 lines on an iPhone, and none at the
+    /// largest text with the keyboard up.
+    static let shortHeight = 500.0
+    /// Six answers at 44 points, the buttons of the message row and a message
+    /// field still wide enough to read.
+    static let oneRowWidth = 640.0
+    /// The pane bar and six answers side by side.
+    static let pairedWidth = 560.0
+    /// Under the fold there is room for a message row and one above it.
+    static let leastUnderFold = 140.0
+
+    /// A height of 0 is one not measured yet, not a low window.
+    public static func isShort(_ height: Double) -> Bool { height > 0 && height < shortHeight }
+
+    public init(
+        width: Double, height: Double, keyboardIsUp: Bool, isNarrow: Bool, composing: Bool, needsYou: Bool,
+        hasPanes: Bool, keysWanted: Bool
+    ) {
+        let isShort = Self.isShort(height)
+        hidesTopBar = isShort && keyboardIsUp
+        widest = isShort ? nil : 620
+        var rows: [[Item]] = []
+        if hidesTopBar {
+            var row: [Item] = []
+            if composing, needsYou, width >= Self.oneRowWidth { row.append(.replies) }
+            row.append(composing ? .message : .keys)
+            rows = [row]
+            offersKeys = false
+        } else if isShort {
+            var upper: [Item] = []
+            var last: [Item] = [composing ? .message : .keys]
+            if composing, keysWanted {
+                upper = [.keys]
+                // Asking for the keys must not take the answers away.
+                if needsYou, width >= Self.oneRowWidth { last.insert(.replies, at: 0) }
+            } else {
+                if needsYou { upper.append(.replies) }
+                if hasPanes, upper.isEmpty || width >= Self.pairedWidth { upper.insert(.panes, at: 0) }
+            }
+            if !upper.isEmpty { rows.append(upper) }
+            rows.append(last)
+            offersKeys = composing
+        } else {
+            // Without the message field the keys are how one types, and stay.
+            offersKeys = needsYou && composing
+            // With the keyboard up a phone has no room to spare, and the
+            // message has its pane already.
+            if hasPanes, !(keyboardIsUp && isNarrow) { rows.append([.panes]) }
+            if needsYou { rows.append([.replies]) }
+            if !offersKeys || keysWanted { rows.append([.keys]) }
+            if composing { rows.append([.message]) }
+        }
+        self.rows = rows
+    }
+
+    /// The height to give the controls so that they begin under a fold lying
+    /// across the screen, with the terminal above it. Nil where the lower half
+    /// is too small for them, as under a keyboard.
+    public static func heightUnderFold(top: Double, bottom: Double, in height: Double) -> Double? {
+        guard top > 0, height - bottom >= leastUnderFold else { return nil }
+        return height - top
+    }
+}

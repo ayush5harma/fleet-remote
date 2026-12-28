@@ -11,7 +11,7 @@ struct DeviceKeyView: View {
             DeviceKeyForm()
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }.tint(Color(.accentFill))
+                        Button("Done", role: .confirm) { dismiss() }.tint(Color(.accentFill))
                     }
                 }
         }

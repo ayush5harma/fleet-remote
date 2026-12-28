@@ -7,6 +7,9 @@ struct TerminalOptionsView: View {
     @AppStorage(.coversTerminal) private var coversTerminal
     @AppStorage(TerminalAppearance.key) private var appearance = TerminalAppearance.dark
     let controller: TerminalController
+    /// Only a narrow window: in a wide one a half-height sheet sits low, over
+    /// the message field.
+    let mayBeHalfHeight: Bool
 
     var body: some View {
         NavigationStack {
@@ -16,6 +19,8 @@ struct TerminalOptionsView: View {
                         Text("Always Dark").tag(TerminalAppearance.dark)
                         Text("Match System").tag(TerminalAppearance.system)
                     }
+                    // The fill's green is too dim as text on the dark sheet.
+                    .tint(Color(.accent))
                     Stepper("Text Size: \(Int(controller.fontSize))") {
                         controller.changeFontSize(by: 1)
                     } onDecrement: {
@@ -47,7 +52,7 @@ struct TerminalOptionsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Done", role: .confirm) { dismiss() }.tint(Color(.accentFill)) }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(mayBeHalfHeight ? [.medium, .large] : [.large])
         // The sheet's glass over a dark terminal leaves the small print grey on
         // grey.
         .presentationBackground(Color(.systemGroupedBackground))

@@ -37,18 +37,6 @@ extension View {
     func largeContent(_ title: LocalizedStringKey, _ symbol: String) -> some View {
         accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
     }
-
-    /// Whether the software keyboard is up, not the small bar iPadOS shows with
-    /// a hardware one.
-    func tracksKeyboard(_ isUp: Binding<Bool>) -> some View {
-        onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
-            isUp.wrappedValue =
-                (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect).map { $0.height > 120 } ?? false
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            isUp.wrappedValue = false
-        }
-    }
 }
 
 /// What to call the thing in the user's hand.

@@ -48,6 +48,12 @@ final class TerminalController {
     @ObservationIgnored private var settling: Task<Void, Never>?
     @ObservationIgnored private var input: AsyncStream<Input>.Continuation?
     @ObservationIgnored private var size = TerminalSize(columns: 80, rows: 24)
+    /// The keys and the message field, put away to read. Here and not on the
+    /// screen, which a fold or a resize makes anew.
+    var controlsAreHidden = false
+    /// What had the keyboard left the window: a turn or a fold that changes the
+    /// width's class makes the screen anew, and nothing would focus it.
+    @ObservationIgnored private var hadKeyboard = false
     /// Every message field made. A change between the narrow and the wide layout
     /// makes several, so the composer is the one that is on screen.
     @ObservationIgnored let composers = NSHashTable<UITextView>.weakObjects()
@@ -85,6 +91,7 @@ final class TerminalController {
         view.accessibilityIdentifier = "terminal"
         view.ask = { [weak self] in self?.question = .paste($0, $1) }
         view.takesKeys = inputMode == .keys
+        view.leftWithKeyboard = { [weak self] in self?.keyboardLeftTheWindow() }
         let relay = TerminalRelay(controller: self)
         self.relay = relay
         view.terminalDelegate = relay
@@ -432,7 +439,25 @@ final class TerminalController {
         if isTyping { closeKeyboard() } else { startTyping() }
     }
 
+    func keyboardLeftTheWindow() {
+        hadKeyboard = true
+        // After the change of layout, when the new screen may be there already.
+        Task { giveKeyboardBack() }
+    }
+
+    /// Called again by whatever comes on screen later.
+    func giveKeyboardBack() {
+        guard hadKeyboard, !controlsAreHidden else { return }
+        if inputMode == .keys {
+            guard view.window != nil, view.becomeFirstResponder() else { return }
+        } else {
+            guard composer?.becomeFirstResponder() == true else { return }
+        }
+        hadKeyboard = false
+    }
+
     func closeKeyboard() {
+        hadKeyboard = false
         _ = view.resignFirstResponder()
         composer?.resignFirstResponder()
     }
@@ -570,6 +595,11 @@ final class AskingTerminalView: TerminalView {
     /// Off while the text field is in use: a tap here would otherwise bring up
     /// a keyboard that types past the message.
     var takesKeys = true
+    var leftWithKeyboard: (() -> Void)?
+    override func willMove(toWindow window: UIWindow?) {
+        if window == nil, isFirstResponder { leftWithKeyboard?() }
+        super.willMove(toWindow: window)
+    }
     override var canBecomeFirstResponder: Bool { takesKeys && super.canBecomeFirstResponder }
 
     func pasteOrAsk(_ text: String) {

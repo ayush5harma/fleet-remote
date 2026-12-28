@@ -6,7 +6,7 @@ like `example-mac`. Report vulnerabilities as [SECURITY.md](SECURITY.md) says.
 
 ## Build
 
-You need Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen), from
+You need Xcode 27.1 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen), from
 your package manager or through nix.
 
 ```sh
@@ -33,6 +33,8 @@ What the app expects of a host is in `HostContract.swift` and nowhere else.
 ```sh
 cd FleetRemoteKit && swift test
 scripts/ui-test.sh SIMULATOR_UDID build/screenshots
+scripts/ui-test.sh SIMULATOR_UDID build/screenshots turns   # every orientation, a session open
+scripts/ui-test.sh SIMULATOR_UDID build/screenshots sizes   # every text size
 ```
 
 `swift test` includes tests against a real sshd. It runs as you, on a loopback
