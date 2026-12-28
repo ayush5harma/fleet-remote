@@ -70,19 +70,19 @@ final class ApprovalTests: ApprovalTestCase {
             scroll(to: app.descendants(matching: .any)["approval-typed"].firstMatch).label.replacingOccurrences(of: " ", with: ""),
             String(fingerprint.suffix(12)))
         save("enroll-typed")
-        for command in ["/usr/bin/sudo /run/current-system/sw/bin/fleet-approver add my-phone --clipboard", "ssh-keygen -lf /var/db/fleet-approve/approvers/my-phone.pub"] {
+        for command in ["/usr/bin/sudo /run/current-system/sw/bin/fleet-approver add \(suggestedName) --clipboard", "ssh-keygen -lf /var/db/fleet-approve/approvers/\(suggestedName).pub"] {
             XCTAssertEqual(scroll(to: app.staticTexts[command].firstMatch).label, command)
         }
         XCTAssertFalse(app.buttons["approval-compared"].exists, "there is nothing to compare yet")
 
         let other = "SHA256:" + String(repeating: "B", count: 42) + "A"
         try #"""
-            [{"name":"my-phone","fingerprint":"\#(fingerprint)","added":1798425600},{"name":"old-tablet","fingerprint":"\#(other)","added":1790000000}]
+            [{"name":"\#(suggestedName)","fingerprint":"\#(fingerprint)","added":1798425600},{"name":"old-tablet","fingerprint":"\#(other)","added":1790000000}]
             """#.write(to: approve.appending(path: "approvers.json"), atomically: true, encoding: .utf8)
         waitFor("the page notices the key and the app listens") { self.isListening }
         let stranger = scroll(to: app.descendants(matching: .any)["approver-old-tablet"].firstMatch)
         XCTAssertTrue(stranger.label.contains("Not this device"))
-        XCTAssertTrue(app.descendants(matching: .any)["approver-my-phone"].firstMatch.label.contains("not compared yet"))
+        XCTAssertTrue(app.descendants(matching: .any)["approver-\(suggestedName)"].firstMatch.label.contains("not compared yet"))
         save("approvers")
         // The Mac's word alone is no success.
         let there = app.descendants(matching: .any)["approval-key-there"].firstMatch

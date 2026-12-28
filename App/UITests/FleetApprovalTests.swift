@@ -46,7 +46,7 @@ final class FleetApprovalTests: ApprovalTestCase {
         let typed = scroll(to: app.descendants(matching: .any)["approval-typed"].firstMatch).label.replacingOccurrences(of: " ", with: "")
         let command = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'fleet-approver add'")).firstMatch.label
         let words = command.split(separator: " ").map(String.init)
-        XCTAssertEqual(command, "/usr/bin/sudo /run/current-system/sw/bin/fleet-approver add my-phone --clipboard")
+        XCTAssertEqual(command, "/usr/bin/sudo /run/current-system/sw/bin/fleet-approver add \(suggestedName) --clipboard")
 
         let wrong = try mac("enroll", ["name": words[3], "line": line, "typed": "AAAAAAAAAAAA"])
         XCTAssertNotEqual(wrong["status"] as? Int, 0)

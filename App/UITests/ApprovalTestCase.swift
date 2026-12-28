@@ -76,13 +76,12 @@ class ApprovalTestCase: XCTestCase {
     /// of a command. A label says what is there for VoiceOver, not whether iOS
     /// drew it.
     func brightShare(of part: CGRect) throws -> Double {
-        let image = app.screenshot().image
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let drawn = UIGraphicsImageRenderer(size: part.size, format: format).image { _ in
-            image.draw(at: CGPoint(x: app.frame.minX - part.minX, y: app.frame.minY - part.minY))
-        }
-        let picture = try XCTUnwrap(drawn.cgImage)
+        // The pixels stand as the user sees them; the image's own size and
+        // orientation are those of the device held upright.
+        let screen = try XCTUnwrap(app.screenshot().image.cgImage)
+        let scale = CGFloat(screen.width) / app.frame.width
+        XCTAssertEqual(CGFloat(screen.height), app.frame.height * scale, accuracy: 2)
+        let picture = try XCTUnwrap(screen.cropping(to: part.applying(CGAffineTransform(scaleX: scale, y: scale))))
         var pixels = [UInt8](repeating: 0, count: picture.width * picture.height)
         let context = try XCTUnwrap(
             CGContext(
@@ -92,6 +91,9 @@ class ApprovalTestCase: XCTestCase {
         context.flush()
         return Double(pixels.filter { $0 > 130 }.count) / Double(max(pixels.count, 1))
     }
+
+    /// What the app proposes to call this device's key at the Mac.
+    var suggestedName: String { UIDevice.current.userInterfaceIdiom == .pad ? "my-ipad" : "my-phone" }
 
     @discardableResult
     func scroll(to element: XCUIElement) -> XCUIElement {
