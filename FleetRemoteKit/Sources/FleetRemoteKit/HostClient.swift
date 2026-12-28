@@ -43,11 +43,11 @@ public actor HostClient {
 
         public var errorDescription: String? {
             switch self {
-            case .noTmux: "tmux is not installed on this host, or not where the app looks for it."
-            case .listingFailed(let detail): "The host could not list its sessions: \(detail)"
-            case .listingTooSlow: "The host is connected but takes too long to list its sessions."
-            case .paneNotFound: "tmux could not do that. The pane may be gone."
-            case .mayHaveArrived: "The host did not confirm it. Look at the terminal before you send it again."
+            case .noTmux: "tmux is not installed on this Mac, or not where the app looks for it."
+            case .listingFailed(let detail): "The Mac could not list its sessions: \(detail)"
+            case .listingTooSlow: "The Mac is connected but takes too long to list its sessions."
+            case .paneNotFound: "That could not be done. The pane may be gone."
+            case .mayHaveArrived: "The Mac did not confirm it. Look at the terminal before you send it again."
             }
         }
     }

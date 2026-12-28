@@ -119,11 +119,18 @@ private struct NothingOpen: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        // With no Mac there is nothing in the sidebar to choose, and the sidebar
+        // may be shut.
+        if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } else { choose }
+    }
+
+    private var choose: some View {
         let waiting = model.hosts.first { $0.problem == nil && !$0.waiting.isEmpty }
-        ContentUnavailableView {
-            Label("No Session Open", systemImage: "apple.terminal")
+        return ContentUnavailableView {
+            Label("No Session Open", systemImage: "sidebar.leading")
         } description: {
-            Text("Choose a session in the sidebar.")
+            // With no Mac reached, the sidebar says why, and offers nothing.
+            if model.hosts.contains(where: { $0.problem == nil }) { Text("Choose a session in the sidebar.") }
         } actions: {
             if let waiting, let pane = waiting.waiting.first {
                 Button("Open the One That Needs You") { model.openPane = waiting.route(to: pane) }

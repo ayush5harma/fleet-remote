@@ -18,17 +18,42 @@ extension PaneState {
         case .needsYou: "exclamationmark.bubble.fill"
         case .working: "progress.indicator"
         case .done: "checkmark"
-        case .unknown: "terminal"
+        case .unknown: "apple.terminal"
         }
     }
 
     var color: Color {
         switch self {
         case .needsYou: Color(.needsYou)
-        case .working: .accentColor
+        case .working: Color(.highlight)
         case .done, .unknown: .secondary
         }
     }
+}
+
+extension View {
+    /// The bottom controls stop growing at large text, so a long press shows
+    /// each one big instead.
+    func largeContent(_ title: LocalizedStringKey, _ symbol: String) -> some View {
+        accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
+    }
+
+    /// Whether the software keyboard is up, not the small bar iPadOS shows with
+    /// a hardware one.
+    func tracksKeyboard(_ isUp: Binding<Bool>) -> some View {
+        onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            isUp.wrappedValue =
+                (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect).map { $0.height > 120 } ?? false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            isUp.wrappedValue = false
+        }
+    }
+}
+
+/// What to call the thing in the user's hand.
+@MainActor enum Device {
+    static var name: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 }
 
 struct StateSymbol: View {

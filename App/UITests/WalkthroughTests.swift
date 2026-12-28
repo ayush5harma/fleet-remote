@@ -20,29 +20,7 @@ final class WalkthroughTests: XCTestCase {
 
     func testPairAttachTypeAndReconnect() throws {
         let scratch = URL(filePath: values["SCRATCH_DIR"]!)
-
-        app.buttons["This Device's Key"].firstMatch.tap()
-        let key = app.staticTexts["public-key"]
-        XCTAssertTrue(key.waitForExistence(timeout: 10))
-        try (key.label + "\n").write(to: scratch.appending(path: "authorized_keys"), atomically: false, encoding: .utf8)
-        app.buttons["Done"].tap()
-
-        app.buttons["Add a Mac"].firstMatch.tap()
-        app.staticTexts["Type It In"].tap()
-        fill("Address", "127.0.0.1")
-        fill("User", values["SCRATCH_USER"]!)
-        fill("Port", values["SCRATCH_PORT"]!)
-        fill("Name", "example-mac")
-        app.buttons["Add"].firstMatch.tap()
-
-        let trust = app.buttons["Trust This Key"]
-        XCTAssertTrue(trust.waitForExistence(timeout: 20))
-        XCTAssertEqual(app.staticTexts["fingerprint"].label, values["SCRATCH_FINGERPRINT"]!)
-        save("trust")
-        trust.tap()
-
-        let pane = app.descendants(matching: .any)["pane-Approve the release plan?"].firstMatch
-        XCTAssertTrue(pane.waitForExistence(timeout: 20))
+        let pane = try pair()
         XCTAssertTrue(pane.label.contains("Needs you"))
         pause(1)
         save("sessions")
@@ -108,6 +86,147 @@ final class WalkthroughTests: XCTestCase {
         saveAppSwitcher()
     }
 
+    /// Enrols the app's key and adds the scratch host. Returns the row of the
+    /// pane that waits.
+    private func pair() throws -> XCUIElement {
+        let scratch = URL(filePath: values["SCRATCH_DIR"]!)
+        app.buttons["main-more"].firstMatch.tap()
+        app.buttons["This Device's Key"].firstMatch.tap()
+        let key = app.staticTexts["public-key"]
+        XCTAssertTrue(key.waitForExistence(timeout: 10))
+        try (key.label + "\n").write(to: scratch.appending(path: "authorized_keys"), atomically: false, encoding: .utf8)
+        app.buttons["Done"].tap()
+
+        app.buttons["Add a Mac"].firstMatch.tap()
+        app.staticTexts["Type It In"].tap()
+        fill("Address", "127.0.0.1")
+        fill("User", values["SCRATCH_USER"]!)
+        fill("Port", values["SCRATCH_PORT"]!)
+        fill("Name", "example-mac")
+        app.buttons["Add"].firstMatch.tap()
+
+        let trust = app.buttons["Trust This Key"]
+        XCTAssertTrue(trust.waitForExistence(timeout: 20))
+        XCTAssertEqual(app.staticTexts["fingerprint"].label, values["SCRATCH_FINGERPRINT"]!)
+        save("trust")
+        trust.tap()
+
+        let pane = app.descendants(matching: .any)["pane-Approve the release plan?"].firstMatch
+        XCTAssertTrue(pane.waitForExistence(timeout: 20))
+        return pane
+    }
+
+    /// Asked by tmux, the terminal view once answered that it had no rows, or
+    /// one: large text over the keyboard leaves it no more. tmux 3.8 exits on
+    /// that, and every session goes with it. Each look at the host here fails if
+    /// the server is gone, and scripts/ui-test.sh checks that it is the same one.
+    func testNoTextSizeEndsTheServer() throws {
+        _ = try pair()
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let sizes = ["XS", "S", "M", "L", "XL", "XXL", "XXXL"] + ["M", "L", "XL", "XXL", "XXXL"].map { "Accessibility" + $0 }
+        let chosen = values["TEXT_SIZES"].map { $0.split(separator: ",").map(String.init) } ?? sizes
+        if isPad {
+            for size in [chosen[0], chosen[chosen.count - 1]] {
+                for way in [UIDeviceOrientation.landscapeLeft, .portrait] { try crowdsTheTerminal(at: size, held: way) }
+            }
+            XCUIDevice.shared.orientation = .landscapeLeft
+            pause(2)
+            // As small as iPadOS lets a window be, which it keeps from one run
+            // to the next.
+            let whole = app.windows.firstMatch.frame.size
+            let edge = max(whole.width, whole.height)
+            startAgain()
+            // Straight up from the bottom would be the way to the Home Screen.
+            resizeWindow(by: CGVector(dx: -edge * 0.4, dy: -60))
+            resizeWindow(by: CGVector(dx: -edge, dy: -edge))
+            let small = app.windows.firstMatch.frame.size
+            XCTAssertTrue(small.width < whole.width / 2 && small.height < whole.height / 1.5, "the window is small: \(small)")
+            for size in chosen { try crowdsTheTerminal(at: size, held: .landscapeLeft) }
+            startAgain()
+            resizeWindow(by: CGVector(dx: edge, dy: edge))
+        } else {
+            for size in chosen { for way in [UIDeviceOrientation.portrait, .landscapeLeft] { try crowdsTheTerminal(at: size, held: way) } }
+        }
+        // The largest letters in the terminal as well.
+        try crowdsTheTerminal(at: chosen[chosen.count - 1], held: .portrait, terminalFont: 28)
+        try crowdsTheTerminal(at: chosen[chosen.count - 1], held: .landscapeLeft, terminalFont: 28)
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    private func crowdsTheTerminal(at size: String, held way: UIDeviceOrientation, terminalFont: Int? = nil) throws {
+        app.terminate()
+        // A window that iPadOS lets float keeps its size only while it is held
+        // the same way.
+        if UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .portrait }
+        app.launchArguments = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory" + size]
+        if let terminalFont { app.launchArguments += ["-terminalFontSize", String(terminalFont)] }
+        app.launch()
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier ENDSWITH %@", "Approve the release plan?")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        for _ in 0..<6 where !row.isHittable { app.swipeUp(velocity: .slow) }
+        row.tap()
+        let composer = app.textViews["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20))
+        composer.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        // As tall as the field gets.
+        app.typeText(String(repeating: "a longer message ", count: 14))
+        let name = "crowded-\(size)-\(way == .portrait ? "portrait" : "landscape")\(terminalFont.map { "-\($0)" } ?? "")"
+        XCUIDevice.shared.orientation = way
+        pause(1)
+        // A turn can put the keyboard down.
+        if !keyboardTakesRoom { composer.tap() }
+        for _ in 0..<20 where !keyboardTakesRoom { pause(0.5) }
+        XCTAssertTrue(keyboardTakesRoom, "the keyboard is up, \(name)")
+        var seen = [try measure(into: "crowded")]
+        save(name)
+        XCTAssertTrue(keyboardTakesRoom, "the keyboard is still up, \(name)")
+        // What was written can be sent, and the title is not written over.
+        let mode = app.buttons["input-mode"]
+        XCTAssertTrue(app.buttons["composer-send"].isHittable && mode.isHittable, "Send is above the keyboard, \(name)")
+        let bar = app.navigationBars.allElementsBoundByIndex.map(\.frame.maxY).max() ?? 0
+        let highest = min(composer.frame.minY, app.buttons["reply-esc"].exists ? app.buttons["reply-esc"].frame.minY : .infinity)
+        XCTAssertGreaterThanOrEqual(highest, bar - 4, "the controls stay under the title, \(name)")
+        // The keys instead of the field, all of them, and back.
+        let toggle = app.buttons["keys-toggle"]
+        if toggle.exists { toggle.tap() }
+        seen.append(try measure(into: "crowded"))
+        if toggle.exists { toggle.tap() }
+        mode.tap()
+        seen.append(try measure(into: "crowded"))
+        mode.tap()
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCUIDevice.shared.orientation = .portrait
+            pause(1)
+            seen.append(try measure(into: "crowded"))
+        }
+        print("\(name): \(seen.joined(separator: "; "))")
+    }
+
+    /// One that iOS put away for a hardware keyboard exists as well.
+    private var keyboardTakesRoom: Bool {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists else { return false }
+        let screen = XCUIApplication(bundleIdentifier: "com.apple.springboard").frame
+        return keyboard.frame.intersection(screen).height > 120
+    }
+
+    /// At the first screen and without a keyboard.
+    private func startAgain() {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        pause(3)
+    }
+
+    /// Drags the lower right corner.
+    private func resizeWindow(by distance: CGVector) {
+        let corner = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -6, dy: -6))
+        corner.press(forDuration: 0.2, thenDragTo: corner.withOffset(distance))
+        pause(3)
+        save("window-\(Int(app.windows.firstMatch.frame.width))x\(Int(app.windows.firstMatch.frame.height))")
+    }
+
     /// Beside the quick replies the keys are one tap away, without a second
     /// esc, and the choice is remembered.
     private func foldsTheKeysWhileItNeedsYou() {
@@ -134,7 +253,7 @@ final class WalkthroughTests: XCTestCase {
     private func putsTheControlsAway(_ composer: XCUIElement) {
         app.typeKey("\\", modifierFlags: .command)
         XCTAssertTrue(composer.waitForNonExistence(timeout: 5))
-        app.navigationBars.buttons["Keyboard"].firstMatch.tap()
+        chooseShowKeyboard()
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         pause(1)
@@ -169,7 +288,7 @@ final class WalkthroughTests: XCTestCase {
         // a new layout brings it up again.
         func hideKeyboard() {
             guard app.keyboards.firstMatch.exists else { return }
-            app.navigationBars.buttons["Keyboard"].firstMatch.tap()
+            app.navigationBars.buttons["Hide Keyboard"].firstMatch.tap()
             XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
         }
         func drag(by distance: CGFloat) {
@@ -209,6 +328,7 @@ final class WalkthroughTests: XCTestCase {
         zoom.tap()
         XCTAssertTrue(app.buttons["Zoom Out to All Panes"].waitForExistence(timeout: 5))
         let start = try XCTUnwrap(switcher.value as? String)
+        XCTAssertTrue(start.contains("Needs you"), "the state is spoken: \(start)")
         app.buttons["Next Pane"].tap()
         expect(switcher, toHaveValueOtherThan: start)
         XCTAssertEqual(zoom.label, "Zoom Out to All Panes", "the next pane is full screen too")
@@ -268,8 +388,13 @@ final class WalkthroughTests: XCTestCase {
     }
 
     private func showKeyboard() {
-        app.navigationBars.buttons["Keyboard"].firstMatch.tap()
+        chooseShowKeyboard()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+    }
+
+    private func chooseShowKeyboard() {
+        app.navigationBars.buttons["terminal-more"].firstMatch.tap()
+        app.collectionViews.buttons["Show Keyboard"].firstMatch.tap()
     }
 
     private func fill(_ field: String, _ text: String) {

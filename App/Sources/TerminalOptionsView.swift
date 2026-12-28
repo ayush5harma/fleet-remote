@@ -22,19 +22,19 @@ struct TerminalOptionsView: View {
                         controller.changeFontSize(by: -1)
                     }
                 } footer: {
-                    Text("Programs on the host often choose their colors for a dark screen. Text that would be hard to read is adjusted.")
+                    Text("Programs on the Mac often choose their colors for a dark screen. Text that would be hard to read is adjusted.")
                 }
                 Section {
                     Toggle("Open Panes Full Screen", isOn: $opensFullScreen)
                 } footer: {
                     Text(
-                        "The pane you open hides the others in its window. tmux shares that with the host: the same pane fills the window there too, until you leave the terminal or have been away from the app for a few seconds."
+                        "The pane you open hides the others in its window, on the Mac too, until you leave the terminal or have been away from the app for a few seconds."
                     )
                 }
                 Section {
-                    Toggle("Let the Host Copy to This Device", isOn: $hostMayCopy)
+                    Toggle("Let the Mac Copy to This \(Device.name)", isOn: $hostMayCopy)
                 } footer: {
-                    Text("Programs on the host can then put text on this device's clipboard. They can never read it.")
+                    Text("Programs on the Mac can then put text on this \(Device.name)'s clipboard. They can never read it.")
                 }
                 Section {
                     Toggle("Hide in the App Switcher", isOn: $coversTerminal)
