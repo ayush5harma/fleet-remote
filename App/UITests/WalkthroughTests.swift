@@ -21,6 +21,7 @@ final class WalkthroughTests: XCTestCase {
     func testPairAttachTypeAndReconnect() throws {
         let scratch = URL(filePath: values["SCRATCH_DIR"]!)
 
+        app.buttons["main-more"].firstMatch.tap()
         app.buttons["This Device's Key"].firstMatch.tap()
         let key = app.staticTexts["public-key"]
         XCTAssertTrue(key.waitForExistence(timeout: 10))
@@ -134,7 +135,7 @@ final class WalkthroughTests: XCTestCase {
     private func putsTheControlsAway(_ composer: XCUIElement) {
         app.typeKey("\\", modifierFlags: .command)
         XCTAssertTrue(composer.waitForNonExistence(timeout: 5))
-        app.navigationBars.buttons["Keyboard"].firstMatch.tap()
+        chooseShowKeyboard()
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
         pause(1)
@@ -169,7 +170,7 @@ final class WalkthroughTests: XCTestCase {
         // a new layout brings it up again.
         func hideKeyboard() {
             guard app.keyboards.firstMatch.exists else { return }
-            app.navigationBars.buttons["Keyboard"].firstMatch.tap()
+            app.navigationBars.buttons["Hide Keyboard"].firstMatch.tap()
             XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
         }
         func drag(by distance: CGFloat) {
@@ -209,6 +210,7 @@ final class WalkthroughTests: XCTestCase {
         zoom.tap()
         XCTAssertTrue(app.buttons["Zoom Out to All Panes"].waitForExistence(timeout: 5))
         let start = try XCTUnwrap(switcher.value as? String)
+        XCTAssertTrue(start.contains("Needs you"), "the state is spoken: \(start)")
         app.buttons["Next Pane"].tap()
         expect(switcher, toHaveValueOtherThan: start)
         XCTAssertEqual(zoom.label, "Zoom Out to All Panes", "the next pane is full screen too")
@@ -268,8 +270,13 @@ final class WalkthroughTests: XCTestCase {
     }
 
     private func showKeyboard() {
-        app.navigationBars.buttons["Keyboard"].firstMatch.tap()
+        chooseShowKeyboard()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+    }
+
+    private func chooseShowKeyboard() {
+        app.navigationBars.buttons["terminal-more"].firstMatch.tap()
+        app.collectionViews.buttons["Show Keyboard"].firstMatch.tap()
     }
 
     private func fill(_ field: String, _ text: String) {

@@ -13,6 +13,7 @@ struct TerminalScreen: View {
     @State private var showsOptions = false
     /// The keys and the message field, put away to read.
     @State private var controlsAreHidden = false
+    @State private var keyboardIsUp = false
     @Bindable var controller: TerminalController
 
     private var scheme: ColorScheme { appearance.scheme ?? systemScheme }
@@ -23,6 +24,7 @@ struct TerminalScreen: View {
             .navigationSubtitle(subtitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
+            .tracksKeyboard($keyboardIsUp)
             .toolbarColorScheme(appearance.scheme, for: .navigationBar)
             .sheet(isPresented: $showsOptions) { TerminalOptionsView(controller: controller) }
             // The states behind the pane bar and the quick replies.
@@ -46,7 +48,9 @@ struct TerminalScreen: View {
                 // picture on disk and shows it to whoever opens the switcher.
                 if coversTerminal, scenePhase != .active { Cover().ignoresSafeArea() }
             }
-            .safeAreaBar(edge: .bottom) { InputBar(controller: controller, isHidden: $controlsAreHidden) }
+            .safeAreaBar(edge: .bottom) {
+                InputBar(controller: controller, isHidden: $controlsAreHidden, keyboardIsUp: keyboardIsUp)
+            }
             .background { shortcuts }
             // Under the keyboard as well, whose corners are round, but not under
             // a sidebar: that is translucent and would take its colour.
@@ -61,26 +65,37 @@ struct TerminalScreen: View {
         return .warning
     }
 
+    /// A phone's bar has room for the title and one button, so while the
+    /// keyboard is up that button puts it down.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarTrailing) {
-            Button("Keyboard", systemImage: "keyboard") {
-                controlsAreHidden = false
-                controller.toggleKeyboard()
+        if keyboardIsUp {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Hide Keyboard", systemImage: "keyboard.chevron.compact.down") { controller.closeKeyboard() }
             }
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Menu("More", systemImage: "ellipsis") {
-                Button(
-                    controlsAreHidden ? "Show Controls" : "Hide Controls",
-                    systemImage: controlsAreHidden ? "chevron.up" : "chevron.down"
-                ) {
-                    toggleControls()
+        if !(keyboardIsUp && width == .compact) {
+            ToolbarItem(placement: .topBarTrailing) { more }
+        }
+    }
+
+    private var more: some View {
+        Menu("More", systemImage: "ellipsis") {
+            if !keyboardIsUp {
+                Button("Show Keyboard", systemImage: "keyboard") {
+                    controlsAreHidden = false
+                    controller.startTyping()
                 }
-                Button("Terminal Options", systemImage: "textformat.size") { showsOptions = true }
             }
-            .accessibilityIdentifier("terminal-more")
+            Button(
+                controlsAreHidden ? "Show Controls" : "Hide Controls",
+                systemImage: controlsAreHidden ? "chevron.up" : "chevron.down"
+            ) {
+                toggleControls()
+            }
+            Button("Terminal Options", systemImage: "textformat.size") { showsOptions = true }
         }
+        .accessibilityIdentifier("terminal-more")
     }
 
     private var isAsking: Binding<Bool> {
@@ -226,7 +241,7 @@ private struct StatusBanner: View {
         case .interrupted(let reason):
             banner {
                 Label("Connection lost. Reconnecting.", systemImage: "wifi.exclamationmark").font(.headline)
-                Text("The session is still running on the host. \(reason)").font(.footnote).foregroundStyle(.secondary)
+                Text("The session is still running on the Mac. \(reason)").font(.footnote).foregroundStyle(.secondary)
                 Button("Reconnect Now") { controller.retry() }.buttonStyle(.prominent)
             }
         case .ended(let reason):

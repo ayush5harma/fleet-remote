@@ -97,11 +97,11 @@ public struct PairingLink: Hashable, Sendable {
         var keys: [HostKeyFingerprint] = []
         // Some encoders turn `+` into a space; a fingerprint never has one.
         for value in (fields["hostkey"] ?? []).map({ $0.replacingOccurrences(of: " ", with: "+") }) {
-            guard let key = HostKeyFingerprint(value) else { throw .invalid("host key fingerprint") }
+            guard let key = HostKeyFingerprint(value) else { throw .invalid("key fingerprint") }
             if !keys.contains(key) { keys.append(key) }
         }
-        guard !keys.isEmpty else { throw .missing("host key fingerprint") }
-        guard keys.count <= Self.maximumKeys else { throw .invalid("number of host keys") }
+        guard !keys.isEmpty else { throw .missing("key fingerprint") }
+        guard keys.count <= Self.maximumKeys else { throw .invalid("number of keys") }
 
         let name = Self.cleanName(try single("host", called: "name") ?? "")
         self.init(

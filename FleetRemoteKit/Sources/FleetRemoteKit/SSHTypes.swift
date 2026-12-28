@@ -41,23 +41,23 @@ public enum SSHFailure: Error, Hashable, Sendable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unreachable(let detail):
-            "The host could not be reached (\(detail)). Check that this device and the host are on the same private network."
+            "The Mac could not be reached (\(detail)). Check that this device and the Mac are on the same private network."
         case .refused:
-            "The host answered but refused the connection. Check that Remote Login (sshd) is on and the port is right."
+            "The Mac answered but refused the connection. Check that Remote Login is on in its Sharing settings and the port is right."
         case .timedOut:
-            "The host did not answer in time. Check that it is awake and that the private network is connected on both devices."
+            "The Mac did not answer in time. Check that it is awake and that the private network is connected on both devices."
         case .hostKeyUnknown(let key):
-            "This host is new. Its key is \(key.fingerprint)."
+            "This Mac is new. Its key is \(key.fingerprint)."
         case .hostKeyChanged(let presented, _):
-            "The host's key is not the one this app trusts, so nothing was sent to it. It presented \(presented.fingerprint). If you reinstalled the host, remove it here and pair again; otherwise something else is answering at this address."
+            "The Mac's key is not the one this app trusts, so nothing was sent to it. It presented \(presented.fingerprint). If you reinstalled the Mac, remove it here and pair again; otherwise something else is answering at this address."
         case .keyNotAccepted:
-            "The host does not accept this device's key yet. Add the public key on the host, then try again."
+            "The Mac does not accept this device's key yet. Add the public key on the Mac, then try again."
         case .closed: "The connection was closed."
         case .noCommonAlgorithms:
-            "The host and this app share no encryption method. The app needs an Ed25519 or ECDSA host key and AES-GCM."
+            "The Mac and this app share no encryption method. The app needs an Ed25519 or ECDSA key from it and AES-GCM."
         case .protocolFailure(let detail): "The SSH connection failed (\(detail))."
-        case .requestRefused: "The host refused to open a terminal or run a command."
-        case .outputTooLarge: "The host sent more data than a list of sessions can be."
+        case .requestRefused: "The Mac refused to open a terminal or run a command."
+        case .outputTooLarge: "The Mac sent more data than a list of sessions can be."
         }
     }
 

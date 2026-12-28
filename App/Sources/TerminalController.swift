@@ -228,7 +228,7 @@ final class TerminalController {
                 guard !Task.isCancelled else { return }
                 phase = .ended(
                     terminal.exitStatus == 0
-                        ? "The terminal was detached or its session ended." : "tmux could not open this pane. It may be gone.")
+                        ? "The terminal was detached or its session ended." : "This pane could not be opened. It may be gone.")
                 return
             } catch let failure as SSHFailure where failure.needsTheUser {
                 phase = .ended(failure.localizedDescription)
@@ -300,7 +300,7 @@ final class TerminalController {
             } catch HostClient.Failure.paneNotFound {
                 await look()
             } catch {
-                show("That did not reach the host. \(error.localizedDescription)")
+                show("That did not reach the Mac. \(error.localizedDescription)")
             }
         }
     }
@@ -487,10 +487,10 @@ final class TerminalController {
         switch HostCopy.decide(content, allowed: Setting.hostMayCopy.isOn) {
         case .copy(let text):
             UIPasteboard.general.string = text
-            show("The host copied text to this device's clipboard.")
+            show("The Mac copied text to this \(Device.name)'s clipboard.")
         case .notAllowed:
-            show("The host tried to copy text to this device. You can allow it in Terminal Options.")
-        case .tooLarge: show("The host tried to copy too much text to this device.")
+            show("The Mac tried to copy text to this \(Device.name). You can allow it in Terminal Options.")
+        case .tooLarge: show("The Mac tried to copy too much text to this \(Device.name).")
         case .notText: break
         }
     }
@@ -598,7 +598,10 @@ private final class TerminalRelay: NSObject, TerminalViewDelegate {
 
     @objc func controlWasUsed() { controller?.controlWasUsed() }
 
-    func send(source: TerminalView, data: ArraySlice<UInt8>) { controller?.send(Array(data)) }
+    func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        guard !TerminalReport.isSize(data) else { return }
+        controller?.send(Array(data))
+    }
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         controller?.resized(columns: newCols, rows: newRows)

@@ -47,7 +47,7 @@ struct AddHostView: View {
                     }
                     DisclosureGroup(isExpanded: $typing) {
                         field("Address", "192.0.2.10 or a DNS name", $address).keyboardType(.URL)
-                        field("User", "Your user name on the host", $user)
+                        field("User", "Your user name on the Mac", $user)
                         field("Port", "22", $port).keyboardType(.numberPad)
                         field("Name", "Optional", $name)
                         field("tmux socket", "Default", $socket)
@@ -60,23 +60,18 @@ struct AddHostView: View {
                 } header: {
                     StepTitle(number: 2, title: "Pair")
                 } footer: {
-                    Text("On a Mac set up by fleet, run `phone-access pair`. It shows a code to scan and a link to paste.")
-                }
-
-                Section {
-                    Text("A scanned code or pasted link carries the Mac's key. If you type the address, the app shows the key first: compare it before you trust it.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } header: {
-                    StepTitle(number: 3, title: "Check it is your Mac")
+                    Text("On a Mac set up by fleet, run `phone-access pair`. It shows a code to scan and a link to paste.\n\nA scanned code or pasted link carries the Mac's key. If you type the address, the app shows the key first: compare it before you trust it.")
                 }
             }
             .navigationTitle("Add a Mac")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add", action: add).disabled(host == nil).tint(Color(.accentFill))
+                // A code or a link adds by itself.
+                if typing {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Add", action: add).disabled(host == nil).tint(Color(.accentFill))
+                    }
                 }
             }
             .navigationDestination(isPresented: $scanning) {
@@ -129,7 +124,7 @@ struct AddHostView: View {
     }
 }
 
-/// One of the three steps of pairing.
+/// One of the steps of pairing.
 private struct StepTitle: View {
     let number: Int
     let title: LocalizedStringKey
@@ -272,7 +267,7 @@ struct ConfirmPairingView: View {
                 }
             }
         } header: {
-            Text("Host keys in this code")
+            Text("The Mac's keys in this code")
         } footer: {
             if case .update = review.outcome {
                 Text("The app goes on trusting only the keys it already had.")

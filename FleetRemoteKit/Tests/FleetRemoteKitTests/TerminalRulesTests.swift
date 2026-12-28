@@ -40,4 +40,11 @@ struct TerminalRulesTests {
         #expect(HostCopy.decide(Data([0xFF, 0xFE]), allowed: true) == .notText)
         #expect(HostCopy.decide(Data(), allowed: true) == .notText)
     }
+
+    @Test func onlyTheViewsSizeInCharactersIsItsSizeReport() {
+        #expect(TerminalReport.isSize(Array("\u{1b}[8;1;52t".utf8)[...]))
+        for other in ["\u{1b}[4;45;1144t", "\u{1b}[A", "\u{1b}[8~", "8;1;52t", "t", ""] {
+            #expect(!TerminalReport.isSize(Array(other.utf8)[...]))
+        }
+    }
 }

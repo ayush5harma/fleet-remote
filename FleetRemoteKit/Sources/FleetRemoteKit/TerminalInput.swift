@@ -78,3 +78,14 @@ extension RemotePane {
     /// but names the program.
     public var runsAgent: Bool { state != .unknown || command == "claude" }
 }
+
+/// What the terminal view answers by itself when the program asks.
+public enum TerminalReport {
+    /// The view's size in characters, which must not reach the Mac. tmux has
+    /// the size from the SSH channel, and takes this answer over it. A phone
+    /// with large text and the keyboard up answers one row, and tmux 3.8 then
+    /// exits with "xcalloc: zero size", ending every session on the Mac.
+    public static func isSize(_ bytes: ArraySlice<UInt8>) -> Bool {
+        bytes.starts(with: Array("\u{1b}[8;".utf8)) && bytes.last == UInt8(ascii: "t")
+    }
+}

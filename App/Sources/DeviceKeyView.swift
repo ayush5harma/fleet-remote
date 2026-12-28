@@ -35,15 +35,15 @@ struct DeviceKeyForm: View {
             Section {
                 Button("Replace This Key", role: .destructive) { askingToReplace = true }
             } footer: {
-                Text("Every host then has to be given the new key.")
+                Text("Every Mac then has to be given the new key.")
             }
         }
         .navigationTitle("This Device's Key")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Replace this device's key?", isPresented: $askingToReplace, titleVisibility: .visible) {
+        .confirmationDialog("Replace this \(Device.name)'s key?", isPresented: $askingToReplace, titleVisibility: .visible) {
             Button("Replace", role: .destructive) { model.replaceKey() }
         } message: {
-            Text("No host will accept this device until you add the new key there.")
+            Text("No Mac will accept this \(Device.name) until you add the new key there.")
         }
     }
 
@@ -57,7 +57,7 @@ struct DeviceKeyForm: View {
             Text("Public key")
         } footer: {
             Text(
-                "On a Mac set up by fleet, run `phone-access add-key`, paste this and do the step it prints. On any other host, add it as one line to `~/.ssh/authorized_keys`."
+                "On a Mac set up by fleet, run `phone-access add-key`, paste this and do the step it prints. On any other computer, add it as one line to `~/.ssh/authorized_keys`."
             )
         }
         Section {
@@ -79,7 +79,7 @@ struct DeviceKeyForm: View {
             LabeledContent("Type", value: key.kind == .secureEnclaveP256 ? "ECDSA P-256" : "Ed25519")
             LabeledContent("Kept in", value: key.kind == .secureEnclaveP256 ? "Secure Enclave" : "Keychain, this device only")
         } footer: {
-            Text("The private key was made on this device. It is never shown, synced or backed up.")
+            Text("The private key was made on this \(Device.name). It is never shown, synced or backed up.")
         }
     }
 

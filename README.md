@@ -16,7 +16,7 @@ This is early software: one real iPhone, one real Mac, over Tailscale. See [what
 
 ## What it does
 
-- Lists the tmux panes on each host, the ones that need you first, then working, then done, each with how long ago it last printed. The first screen shows what needs you on any host.
+- Lists the tmux panes on each Mac, the ones that need you first, then working, then done, each with how long ago it last printed. The first screen shows what needs you on any host.
 - Opens one full screen, even when its window is split. One tap shows all panes and one tap goes back; others move to the next pane or to the one that is waiting.
 - Takes a message in a normal text field, with autocorrection, dictation and several lines, and types it into the pane. Or switch to raw keys, where every key goes straight to the terminal.
 - Has the keys a phone lacks: esc, tab, shift-tab, ctrl, ctrl-C, arrows and return. When a pane needs you, 1, 2, 3, y, n and esc are one tap away, and the other keys wait behind one button.
@@ -37,7 +37,7 @@ A Mac set up by [fleet](https://github.com/ayush5harma/fleet) adds pairing by QR
 
 ## Set up a host
 
-1. In the app, tap **+** and **Copy This Device's Key** (the key button on the first screen shows it too).
+1. In the app, tap **+** and **Copy This Device's Key** (the **More** menu on the first screen has it too).
 2. On the host, add it as one line to `~/.ssh/authorized_keys`. With fleet, run `phone-access add-key`, paste it and do the step it prints.
 3. Back in **+**, scan the code that `phone-access pair` shows, paste its link, or open **Type It In** for the address, user and port.
 4. If you typed it, the app shows the host's key and asks if you trust it. Compare it with the host:

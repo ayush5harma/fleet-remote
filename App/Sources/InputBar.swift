@@ -9,7 +9,7 @@ struct InputBar: View {
     @Environment(\.horizontalSizeClass) private var width
     let controller: TerminalController
     @Binding var isHidden: Bool
-    @State private var keyboardIsUp = false
+    let keyboardIsUp: Bool
     /// The owner's choice to have the keys out while the quick replies show.
     @AppStorage("keysWithQuickReplies") private var keysWithReplies = false
 
@@ -20,6 +20,18 @@ struct InputBar: View {
     /// are how one types, and they stay.
     private var folds: Bool { needsYou && controller.inputMode == .composer }
 
+    /// With the keyboard up a phone has no room to spare, and the message has
+    /// its pane already.
+    private var panes: WindowPanes? {
+        guard let window = controller.window, window.panes.count > 1, !(keyboardIsUp && width == .compact) else {
+            return nil
+        }
+        return window
+    }
+
+    /// The shown pane waits, or another on this Mac does.
+    private var somethingWaits: Bool { needsYou || !controller.host.waiting.isEmpty }
+
     var body: some View {
         Group {
             if isHidden { handle } else { controls }
@@ -28,24 +40,14 @@ struct InputBar: View {
         .padding(.horizontal, 8)
         .padding(.bottom, 8)
         .padding(.top, 4)
-        // Not the small bar iPadOS shows with a hardware keyboard.
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
-            keyboardIsUp = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect).map { $0.height > 120 } ?? false
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            keyboardIsUp = false
-        }
     }
 
     private var controls: some View {
         GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
-                // With the keyboard up a phone has no room to spare, and the
-                // message has its pane already.
-                if let window = controller.window, window.panes.count > 1, !(keyboardIsUp && width == .compact) {
-                    PaneBar(controller: controller, window: window)
-                }
-                if needsYou { QuickReplies(controller: controller) }
+                if let panes { PaneBar(controller: controller, window: panes) }
+                // The pane bar says who waits; without it the replies do.
+                if needsYou { QuickReplies(controller: controller, showsBubble: panes == nil) }
                 if !folds || keysWithReplies { KeyRow(controller: controller, repliesShow: needsYou) }
                 if controller.inputMode == .composer {
                     ComposerRow(controller: controller, keys: folds ? $keysWithReplies : nil)
@@ -62,15 +64,20 @@ struct InputBar: View {
             Button {
                 isHidden = false
             } label: {
-                Image(systemName: needsYou ? PaneState.needsYou.symbol : "chevron.up")
+                Image(systemName: "chevron.up")
                     .font(.body.weight(.medium))
-                    .foregroundStyle(needsYou ? AnyShapeStyle(PaneState.needsYou.color) : AnyShapeStyle(.primary))
                     .frame(width: 48, height: 48)
                     .contentShape(.circle)
             }
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: .circle)
-            .accessibilityLabel(needsYou ? "Needs you. Show Controls" : "Show Controls")
+            .overlay(alignment: .topTrailing) {
+                if somethingWaits {
+                    Circle().fill(PaneState.needsYou.color).frame(width: 14, height: 14).allowsHitTesting(false)
+                }
+            }
+            .largeContent("Show Controls", "chevron.up")
+            .accessibilityLabel(somethingWaits ? "Needs you. Show Controls" : "Show Controls")
             .accessibilityIdentifier("show-controls")
         }
     }
@@ -86,12 +93,13 @@ private struct ModeButton: View {
         Button {
             controller.choose(composes ? .keys : .composer)
         } label: {
-            Image(systemName: composes ? "apple.terminal" : "text.bubble")
+            Image(systemName: composes ? "keyboard" : "text.bubble")
                 .font(.body.weight(.medium))
                 .frame(width: 48, height: 48)
                 .contentShape(.circle)
                 .hoverEffect(.highlight)
         }
+        .largeContent(composes ? "Type Keys Directly" : "Write a Message", composes ? "keyboard" : "text.bubble")
         .accessibilityLabel(composes ? "Type Keys Directly" : "Write a Message")
         .accessibilityIdentifier("input-mode")
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
@@ -102,14 +110,17 @@ private struct ModeButton: View {
 /// on the key itself.
 private struct QuickReplies: View {
     let controller: TerminalController
+    let showsBubble: Bool
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: PaneState.needsYou.symbol)
-                .font(.body.weight(.medium))
-                .foregroundStyle(PaneState.needsYou.color)
-                .frame(width: 28)
-                .accessibilityHidden(true)
+            if showsBubble {
+                Image(systemName: PaneState.needsYou.symbol)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(PaneState.needsYou.color)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+            }
             ForEach(QuickReply.allCases, id: \.self) { reply in
                 chip(reply == .escape ? "esc" : reply.rawValue, "Answer \(reply.rawValue)") { controller.reply(reply) }
             }
@@ -122,7 +133,6 @@ private struct QuickReplies: View {
         Button(action: action) {
             Text(text)
                 .font(.body.weight(.semibold).monospaced())
-                .foregroundStyle(PaneState.needsYou.color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -130,6 +140,7 @@ private struct QuickReplies: View {
                 .hoverEffect(.highlight)
         }
         .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityShowsLargeContentViewer { Text(text) }
         .accessibilityLabel(name)
         .accessibilityIdentifier("reply-\(text)")
     }
@@ -168,9 +179,20 @@ private struct KeyRow: View {
                         HStack(spacing: 0) {
                             Rectangle()
                             LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                                .frame(width: hasMore ? 24 : 0)
+                                .frame(width: hasMore ? 20 : 0)
+                            Color.clear.frame(width: hasMore ? 20 : 0)
                         }
                     }
+            }
+            .overlay(alignment: .trailing) {
+                if hasMore {
+                    Image(systemName: "chevron.compact.right")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                        .padding(.trailing, 6)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
             .disabled(controller.phase != .live)
         }
@@ -186,14 +208,15 @@ private struct KeyRow: View {
             if !repliesShow { key("esc", "Escape", .escape) }
             key("⇧tab", "Shift Tab", .shiftTab)
             key("^C", "Control C", .interrupt)
+            controlKey
             arrow("arrow.left", "Left") { $0.sendKeyLeft() }
             arrow("arrow.down", "Down") { $0.sendKeyDown() }
             arrow("arrow.up", "Up") { $0.sendKeyUp() }
             arrow("arrow.right", "Right") { $0.sendKeyRight() }
             Button { controller.press(.return) } label: { shape(Image(systemName: "return")) }
+                .accessibilityShowsLargeContentViewer { Label("Return", systemImage: "return") }
                 .accessibilityLabel("Return").accessibilityIdentifier("key-Return")
             key("tab", "Tab", .tab)
-            controlKey
             if controller.inputMode == .keys { pasteButton }
         }
     }
@@ -206,6 +229,7 @@ private struct KeyRow: View {
                 .foregroundStyle(controller.controlIsDown ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                 .background(controller.controlIsDown ? Color(.accentFill) : .clear, in: .capsule)
         }
+        .accessibilityShowsLargeContentViewer { Text("ctrl") }
         .accessibilityLabel("Control")
         .accessibilityIdentifier("key-Control")
         .accessibilityHint("Applies to the next key")
@@ -227,11 +251,13 @@ private struct KeyRow: View {
 
     private func key(_ text: String, _ name: String, _ key: TerminalKey) -> some View {
         Button { controller.press(key) } label: { shape(Text(text)) }
+            .accessibilityShowsLargeContentViewer { Text(text) }
             .accessibilityLabel(name).accessibilityIdentifier("key-\(name)")
     }
 
     private func arrow(_ symbol: String, _ name: String, action: @escaping (TerminalView) -> Void) -> some View {
         Button { action(controller.view) } label: { shape(Image(systemName: symbol)) }
+            .accessibilityShowsLargeContentViewer { Label(name, systemImage: symbol) }
             .accessibilityLabel(name).accessibilityIdentifier("key-\(name)")
             .buttonRepeatBehavior(.enabled)
     }
@@ -258,8 +284,9 @@ private struct ComposerRow: View {
             ComposerField(controller: controller, text: $controller.draft)
                 .overlay(alignment: .topLeading) {
                     if controller.draft.isEmpty {
-                        // Large text has room for the one word.
-                        Text(typeSize.isAccessibilitySize ? "Message" : "Message \(controller.title)")
+                        // Large text has room for the one word. A pane's title
+                        // after it would read as an order.
+                        Text(typeSize.isAccessibilitySize || !agentIsClaude ? "Message" : "Message Claude")
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .padding(.horizontal, 16)
@@ -280,6 +307,7 @@ private struct ComposerRow: View {
             .glassEffect(canSend ? .regular.tint(Color(.accentFill)).interactive() : .regular, in: .circle)
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .disabled(!canSend)
+            .largeContent("Send", "arrow.up")
             .accessibilityLabel("Send")
             .accessibilityHint("Types the message into the pane, then presses Return")
             .accessibilityIdentifier("composer-send")
@@ -290,7 +318,7 @@ private struct ComposerRow: View {
         Button {
             shown.wrappedValue.toggle()
         } label: {
-            Image(systemName: "arrowkeys").font(.body.weight(.medium)).frame(width: 48, height: 48)
+            Image(systemName: "keyboard.badge.ellipsis").font(.body.weight(.medium)).frame(width: 48, height: 48)
                 .contentShape(.circle).hoverEffect(.highlight)
         }
         .foregroundStyle(shown.wrappedValue ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
@@ -298,8 +326,16 @@ private struct ComposerRow: View {
             shown.wrappedValue ? .regular.tint(Color(.accentFill)).interactive() : .regular.interactive(), in: .circle
         )
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .largeContent(shown.wrappedValue ? "Hide Keys" : "Show Keys", "keyboard.badge.ellipsis")
         .accessibilityLabel(shown.wrappedValue ? "Hide Keys" : "Show Keys")
         .accessibilityIdentifier("keys-toggle")
+    }
+
+    /// Claude Code names its process after its version, so the command alone
+    /// does not tell; a pane with a state is an agent's.
+    private var agentIsClaude: Bool {
+        guard let pane = controller.shownPane else { return false }
+        return pane.runsAgent && !["codex", "agy", "gemini"].contains(pane.command)
     }
 
     private var canSend: Bool {
@@ -375,6 +411,8 @@ private struct ComposerField: UIViewRepresentable {
         guard let width = proposal.width, width > 0, width < .infinity else { return nil }
         let wanted = field.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         let line = field.font?.lineHeight ?? 20
-        return CGSize(width: width, height: min(max(wanted, 48), line * 5 + 26))
+        // Five lines of accessibility text would leave the terminal none.
+        let lines: CGFloat = context.environment.dynamicTypeSize.isAccessibilitySize ? 2 : 5
+        return CGSize(width: width, height: min(max(wanted, 48), line * lines + 26))
     }
 }

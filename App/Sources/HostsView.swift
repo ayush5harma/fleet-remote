@@ -27,7 +27,10 @@ struct HostsView: View {
         .refreshable { await refreshAll(model.hosts) }
         .overlay { if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } }
         .navigationTitle("Macs")
-        .background { RefreshShortcut { await refreshAll(model.hosts) } }
+        .background {
+            RefreshShortcut { await refreshAll(model.hosts) }
+            KeyShortcut()
+        }
         .toolbar { MainToolbar() }
     }
 }
@@ -46,22 +49,27 @@ struct SidebarView: View {
                 // The section above leaves out a host that stopped answering.
                 let others = host.problem == nil ? panes.filter { $0.state != .needsYou } : panes
                 Section {
+                    // Above the old list, where it is in view.
+                    HostNotice(host: host, compact: true)
                     ForEach(others) { pane in
-                        PaneRow(pane: pane, showsState: host.listing?.source == .phoneAccess)
+                        let open = model.openPane == host.route(to: pane)
+                        PaneRow(pane: pane, showsState: host.listing?.source == .phoneAccess, isOpen: open)
                             .tag(host.route(to: pane))
-                            .sidebarBackground(open: model.openPane == host.route(to: pane))
+                            .sidebarBackground(open: open)
                     }
                     if host.problem == nil, others.isEmpty {
                         Text(host.listing == nil ? "Connecting" : panes.isEmpty ? "No sessions" : "Nothing else is running")
                             .foregroundStyle(.secondary)
                     }
-                    HostNotice(host: host)
                 } header: {
                     VStack(alignment: .leading, spacing: 2) {
                         // The colours by name: a sidebar header greys the
                         // levels below them once more.
                         Text(host.host.name).font(.headline).foregroundStyle(Color.primary)
-                        Text(host.connection).font(.footnote).foregroundStyle(Color.secondary)
+                        // A notice below says what is wrong.
+                        if host.problem == nil {
+                            Text(host.connection).font(.footnote).foregroundStyle(Color.secondary)
+                        }
                     }
                     .textCase(nil)
                     .accessibilityElement(children: .combine)
@@ -73,9 +81,11 @@ struct SidebarView: View {
         .listStyle(.sidebar)
         .keepsRefreshing(model.hosts)
         .refreshable { await refreshAll(model.hosts) }
-        .overlay { if model.hosts.isEmpty, model.book.unreadableEntries == 0 { NoHostsView() } }
-        .navigationTitle("Fleet Remote")
-        .background { RefreshShortcut { await refreshAll(model.hosts) } }
+        .navigationTitle("Macs")
+        .background {
+            RefreshShortcut { await refreshAll(model.hosts) }
+            KeyShortcut()
+        }
         .toolbar { MainToolbar() }
     }
 }
@@ -100,15 +110,17 @@ private struct WaitingSection: View {
         if !waiting.isEmpty {
             Section {
                 ForEach(waiting) { item in
+                    let open = model.openPane == item.host.route(to: item.pane)
                     let row = PaneRow(
                         pane: item.pane, showsState: true,
                         hostName: selectable && model.hosts.count == 1 ? nil : item.host.host.name,
+                        isOpen: selectable && open,
                         // The sidebar's row is the pane's only one; the home
                         // screen's is a second way to it.
                         kind: selectable ? "pane" : "waiting")
                     if selectable {
                         row.tag(item.host.route(to: item.pane))
-                            .sidebarBackground(open: model.openPane == item.host.route(to: item.pane))
+                            .sidebarBackground(open: open)
                     } else {
                         Button {
                             model.openPane = item.host.route(to: item.pane)
@@ -133,7 +145,7 @@ extension View {
     fileprivate func sidebarBackground(open: Bool) -> some View {
         listRowBackground(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(open ? Color.accentColor.opacity(0.18) : .clear)
+                .fill(open ? Color(.openRow) : .clear)
                 .background(NoCellFocusRing()))
     }
 }
@@ -162,17 +174,31 @@ struct MainToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Button("This Device's Key", systemImage: "key") { model.sheet = .key }
-                .keyboardShortcut("k", modifiers: [.command, .shift])
-        }
-        ToolbarItem(placement: .topBarTrailing) {
             Button("Add a Mac", systemImage: "plus") { model.sheet = .add }
                 .keyboardShortcut("n", modifiers: .command)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu("More", systemImage: "ellipsis") {
+                Button("This Device's Key", systemImage: "key") { model.sheet = .key }
+            }
+            .accessibilityIdentifier("main-more")
         }
     }
 }
 
-private struct NoHostsView: View {
+/// A shortcut inside a closed menu may not be there to press.
+private struct KeyShortcut: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button("Open Device Key") { model.sheet = .key }
+            .keyboardShortcut("k", modifiers: [.command, .shift])
+            .opacity(0)
+            .accessibilityHidden(true)
+    }
+}
+
+struct NoHostsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -199,9 +225,9 @@ private struct NoHostsView: View {
 
     private var empty: some View {
         ContentUnavailableView {
-            Label("No Macs Yet", systemImage: "apple.terminal")
+            Label("No Macs Yet", systemImage: "desktopcomputer")
         } description: {
-            Text("Add a Mac or Linux host that runs sshd and tmux, on a private network this device is on too.")
+            Text("Add a Mac that is on the same private network as this \(Device.name).")
         } actions: {
             Button("Add a Mac") { model.sheet = .add }.buttonStyle(.prominent)
         }
@@ -224,7 +250,11 @@ private struct UnreadableNotice: View {
                     ).font(.headline)
                     Text("The others are fine. If you add it again, compare its key as if it were new.")
                         .foregroundStyle(.secondary)
-                    Button("Remove From the List") { model.setAsideUnreadable() }.buttonStyle(.bordered)
+                    Button { model.setAsideUnreadable() } label: {
+                        Text("Remove From the List").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
                 }
                 .font(.subheadline)
                 .padding(.vertical, 4)
@@ -251,7 +281,7 @@ private struct HostRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if host.problem != nil {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(PaneState.needsYou.color)
+                            .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                     }
                     Text(summary).foregroundStyle(.secondary)
@@ -295,7 +325,7 @@ private struct Removable: ViewModifier {
                 Button("Remove", role: .destructive) { model.remove(host.id) }
             } message: {
                 Text(
-                    "The app forgets this host and its key. Its sessions keep running, and this device's key stays in its authorized_keys."
+                    "The app forgets this Mac and its key. Its sessions keep running, and this \(Device.name)'s key stays in its authorized_keys."
                 )
             }
     }

@@ -19,7 +19,7 @@ struct SessionsView: View {
                     Section {
                         rows(listing.panes, showsState: false)
                     } footer: {
-                        Text("This host has no phone-access command, so what each session is doing is not known.")
+                        Text("This Mac has no phone-access command, so what each session is doing is not known.")
                     }
                 }
             }
@@ -32,7 +32,7 @@ struct SessionsView: View {
                 ContentUnavailableView {
                     Label("No Sessions", systemImage: "rectangle.split.2x2")
                 } description: {
-                    Text("Start tmux on \(host.host.name) and it appears here.")
+                    Text("Start a session on \(host.host.name) and it appears here.")
                 } actions: {
                     Button("Check Again") { Task { await host.refresh() } }.buttonStyle(.prominent)
                 }
@@ -81,7 +81,7 @@ extension HostModel {
     var connection: String {
         switch problem {
         case .confirmKey: return "Confirm its key"
-        case .keyNotAccepted: return "Does not know this device"
+        case .keyNotAccepted: return "Does not know this \(Device.name)"
         case .refused, .other: return "Not connected"
         case nil: break
         }
@@ -125,11 +125,13 @@ struct PaneRow: View {
     let showsState: Bool
     /// Given where rows of several hosts are mixed.
     var hostName: String? = nil
+    /// The sidebar's open row, on whose wash grey text does not read.
+    var isOpen = false
     /// What the row is called by a test.
     var kind = "pane"
 
     var body: some View {
-        PaneRowContent(pane: pane, showsState: showsState, hostName: hostName)
+        PaneRowContent(pane: pane, showsState: showsState, hostName: hostName, quiet: isOpen ? .primary : .secondary)
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("\(kind)-\(pane.displayTitle)")
     }
@@ -143,6 +145,8 @@ private struct PaneRowContent: View {
     let pane: RemotePane
     let showsState: Bool
     let hostName: String?
+    /// The colour of what is second to the title.
+    let quiet: Color
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -159,7 +163,7 @@ private struct PaneRowContent: View {
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 detail
                     .font(.subheadline)
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(quiet)
                     .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                 if let step = pane.planStep {
                     HStack(spacing: 8) {
@@ -169,7 +173,7 @@ private struct PaneRowContent: View {
                             .accessibilityHidden(true)
                         Text("\(step.done)/\(step.total)")
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(Color.secondary)
+                            .foregroundStyle(quiet)
                             .accessibilityLabel("Step \(step.done) of \(step.total)")
                     }
                 }
@@ -197,7 +201,7 @@ private struct PaneRowContent: View {
     @ViewBuilder
     private var time: some View {
         if let activity = pane.activity {
-            LastOutput(date: activity).font(.subheadline).foregroundStyle(Color.secondary)
+            LastOutput(date: activity).font(.subheadline).foregroundStyle(quiet)
         }
     }
 }
@@ -231,36 +235,41 @@ struct ProminentButtonStyle: PrimitiveButtonStyle {
 struct HostNotice: View {
     @Environment(AppModel.self) private var model
     let host: HostModel
+    /// In the sidebar, under the Mac's name: the words and the button.
+    var compact = false
 
     var body: some View {
         if let problem = host.problem {
-            Section {
+            // The sidebar has the host's section already.
+            if compact { notice(problem) } else { Section { notice(problem) } }
+        }
+    }
+
+    private func notice(_ problem: HostModel.Problem) -> some View {
                 VStack(alignment: .leading, spacing: 12) {
                     switch problem {
-                    case .confirmKey(let key): FirstKey(host: host, key: key)
+                    case .confirmKey(let key): FirstKey(host: host, key: key, compact: compact)
                     case .keyNotAccepted:
-                        NoticeTitle("This host does not know this device", symbol: "key")
-                        Text("Add this device's public key on the host, then try again. The app does not retry by itself, because sshd locks out a device that is refused too often.")
+                        NoticeTitle("This Mac does not know this \(Device.name)", symbol: "key", compact: compact)
+                        Text("Add this \(Device.name)'s public key on the Mac, then try again. The app does not retry by itself, because the Mac locks out a device that is refused too often.")
                             .foregroundStyle(.secondary)
                         if case .success(let key) = model.key { CodeText(text: key.authorizedKeysLine) }
                         Button { model.sheet = .key } label: { Text("Copy or Scan the Key").frame(maxWidth: .infinity) }
                             .buttonStyle(.prominent)
-                        Button { host.tryAgain() } label: { Text("Try Again").frame(maxWidth: .infinity, minHeight: 32) }
+                        Button { host.tryAgain() } label: { Text("Try Again").frame(maxWidth: .infinity, minHeight: 44) }
                             .buttonStyle(.borderless)
                     case .refused(let message):
-                        NoticeTitle("Not connected", symbol: "exclamationmark.shield")
+                        if !compact { NoticeTitle("Not connected", symbol: "exclamationmark.shield", compact: false) }
                         Text(message).foregroundStyle(.secondary)
                         tryAgain
                     case .other(let message):
-                        NoticeTitle("Not connected", symbol: "wifi.exclamationmark")
+                        if !compact { NoticeTitle("Not connected", symbol: "wifi.exclamationmark", compact: false) }
                         Text(message).foregroundStyle(.secondary)
                         tryAgain
                     }
                 }
                 .font(.subheadline)
-                .padding(.vertical, 8)
-            }
-        }
+                .padding(.vertical, compact ? 4 : 8)
     }
 
     private var tryAgain: some View {
@@ -274,15 +283,17 @@ private struct NoticeTitle: View {
     let title: LocalizedStringKey
     let symbol: String
     let tint: Color
+    let compact: Bool
 
-    init(_ title: LocalizedStringKey, symbol: String, tint: Color = .secondary) {
+    init(_ title: LocalizedStringKey, symbol: String, tint: Color = .secondary, compact: Bool) {
         self.title = title
         self.symbol = symbol
         self.tint = tint
+        self.compact = compact
     }
 
     var body: some View {
-        Image(systemName: symbol).font(.title).foregroundStyle(tint).accessibilityHidden(true)
+        if !compact { Image(systemName: symbol).font(.title).foregroundStyle(tint).accessibilityHidden(true) }
         Text(title).font(.headline).accessibilityAddTraits(.isHeader)
     }
 }
@@ -292,19 +303,20 @@ private struct FirstKey: View {
     @Environment(AppModel.self) private var model
     let host: HostModel
     let key: PresentedHostKey
+    let compact: Bool
     @State private var askingAgain = false
 
     var body: some View {
         let contact = model.book.firstContact(key, for: host.id)
         switch contact {
         case .new:
-            NoticeTitle("Is this your host?", symbol: "lock.shield", tint: .accentColor)
-            Text("This is the first connection. The host shows this key:")
+            NoticeTitle("Is this your Mac?", symbol: "lock.shield", compact: compact)
+            Text("This is the first connection. The Mac shows this key:")
         case .known(let saved):
-            NoticeTitle("You know this machine", symbol: "checkmark.shield", tint: .accentColor)
+            NoticeTitle("You know this Mac", symbol: "checkmark.shield", compact: compact)
             Text("It shows the key you already trust for \(saved.name):")
         case .contradicts(let saved):
-            NoticeTitle("This is not the key of \(saved.name)", symbol: "exclamationmark.shield", tint: .red)
+            NoticeTitle("This is not the key of \(saved.name)", symbol: "exclamationmark.shield", tint: .red, compact: compact)
             Text("\(saved.name) is saved at this address, and you trust this key for it:")
             ForEach(saved.pinnedKeys, id: \.self) { CodeText(text: $0.description) }
             Text("Now this address shows another key:")
@@ -312,8 +324,9 @@ private struct FirstKey: View {
         CodeText(text: key.fingerprint.description)
             .accessibilityIdentifier("fingerprint")
         if case .contradicts = contact {
-            Text("Unless you reinstalled the machine, something else is answering here. Do not trust it.")
-            Button("Trust the Other Key") { askingAgain = true }.buttonStyle(.bordered).tint(.red)
+            Text("Unless you reinstalled the Mac, something else is answering here. Do not trust it.")
+            Button { askingAgain = true } label: { Text("Trust the Other Key").frame(maxWidth: .infinity) }
+                .buttonStyle(.bordered).controlSize(.large).tint(.red)
                 .confirmationDialog("Trust a different key?", isPresented: $askingAgain, titleVisibility: .visible) {
                     Button("Trust the Other Key", role: .destructive) {
                         model.trust(key, for: host.id, doubleChecked: true)
@@ -322,7 +335,7 @@ private struct FirstKey: View {
                     Text("Whoever holds this key will see what you type.")
                 }
         } else {
-            Text("Compare it with the output of `ssh-keygen -lf` on the host's public key in `/etc/ssh`. Later connections are refused if the key changes.")
+            Text("Compare it with the output of `ssh-keygen -lf` on the Mac's public key in `/etc/ssh`. Later connections are refused if the key changes.")
                 .foregroundStyle(.secondary)
             Button { model.trust(key, for: host.id, doubleChecked: false) } label: {
                 Text("Trust This Key").frame(maxWidth: .infinity)

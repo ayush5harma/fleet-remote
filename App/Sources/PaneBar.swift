@@ -27,6 +27,7 @@ struct PaneBar: View {
             Image(systemName: symbol).font(.body.weight(.medium)).frame(width: 48, height: 48).contentShape(.rect)
                 .hoverEffect(.highlight)
         }
+        .largeContent(name, symbol)
         .accessibilityLabel(name)
     }
 
@@ -40,6 +41,10 @@ struct PaneBar: View {
                 .contentShape(.rect)
                 .hoverEffect(.highlight)
         }
+        .largeContent(
+            window.isZoomed ? "Zoom Out to All Panes" : "Zoom In to This Pane",
+            window.isZoomed ? "rectangle.split.2x2" : "arrow.up.left.and.arrow.down.right"
+        )
         .accessibilityLabel(window.isZoomed ? "Zoom Out to All Panes" : "Zoom In to This Pane")
         .accessibilityIdentifier("pane-zoom")
     }
@@ -82,9 +87,18 @@ struct PaneBar: View {
         }
         // The waiting ones stay on top, also in a menu that opens upwards.
         .menuOrder(.fixed)
+        .largeContent("Switch Pane", "chevron.up.chevron.down")
         .accessibilityLabel("Switch Pane")
-        .accessibilityValue("\(controller.title), pane \(window.position) of \(window.panes.count)")
+        .accessibilityValue(spoken(waiting: waiting))
         .accessibilityIdentifier("pane-switcher")
+    }
+
+    /// Everything the switcher shows, in words.
+    private func spoken(waiting: Int) -> Text {
+        var value = Text("\(controller.title), pane \(window.position) of \(window.panes.count)")
+        if let shown = controller.shownPane?.state, shown != .unknown { value = Text("\(value), \(Text(shown.word))") }
+        if waiting > 0 { value = Text("\(value), \(Text("^[\(waiting) other](inflect: true) waiting"))") }
+        return value
     }
 
     private func state(_ state: PaneState, _ words: Text) -> some View {

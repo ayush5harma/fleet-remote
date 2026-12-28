@@ -96,7 +96,7 @@ public struct DeviceKeyStore: Sendable {
             switch self {
             case .keychain(let status):
                 "This device's key could not be read from the keychain (error \(status)). Unlock the device and try again."
-            case .unusable: "The stored key cannot be used on this device. Reset the key in Settings and add it again on each host."
+            case .unusable: "The stored key cannot be used on this device. Reset the key in Settings and add it again on each Mac."
             }
         }
     }
