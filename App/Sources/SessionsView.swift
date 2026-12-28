@@ -100,9 +100,13 @@ struct PaneRow: View {
 
 struct StateWord: View {
     let state: PaneState
+    /// Raised on the row that is selected in the sidebar, whose fill the
+    /// state's colour cannot be read on.
+    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
-        Text(state.word).font(.subheadline.weight(.semibold)).foregroundStyle(state.color)
+        Text(state.word).font(.subheadline.weight(.semibold))
+            .foregroundStyle(prominence == .increased ? AnyShapeStyle(.primary) : AnyShapeStyle(state.color))
     }
 }
 
