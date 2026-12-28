@@ -11,44 +11,64 @@ struct AddHostView: View {
     @State private var port = ""
     @State private var socket = ""
     @State private var scanning = false
+    @State private var typing = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
+                    if case .success(let key) = model.key {
+                        CopyKeyButton(line: key.authorizedKeysLine, title: "Copy This Device's Key")
+                    }
+                    NavigationLink {
+                        DeviceKeyForm()
+                    } label: {
+                        Label("Show It as a Code", systemImage: "qrcode")
+                    }
+                } header: {
+                    StepTitle(number: 1, title: "Let the Mac accept this device")
+                } footer: {
+                    Text("On a Mac set up by fleet, run `phone-access add-key`, paste the key and do the step it prints.")
+                }
+
+                Section {
                     if DataScannerViewController.isSupported {
                         Button("Scan the Code", systemImage: "qrcode.viewfinder") { scanning = true }
                     }
                     HStack {
-                        Text("Pairing link")
+                        Label("Pairing Link", systemImage: "link")
                         Spacer()
                         PasteButton(payloadType: String.self) { texts in
                             let text = texts.first ?? ""
                             Task { @MainActor in use(text) }
                         }
                         .buttonBorderShape(.capsule)
+                        .tint(Color(.accentFill))
+                    }
+                    DisclosureGroup(isExpanded: $typing) {
+                        field("Address", "192.0.2.10 or a DNS name", $address).keyboardType(.URL)
+                        field("User", "Your user name on the host", $user)
+                        field("Port", "22", $port).keyboardType(.numberPad)
+                        field("Name", "Optional", $name)
+                        field("tmux socket", "Default", $socket)
+                        Text("Works with any Mac or Linux host that runs sshd and tmux. The socket matters only if you start tmux with `-L`.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } label: {
+                        Label("Type It In", systemImage: "keyboard")
                     }
                 } header: {
-                    Text("Pair")
+                    StepTitle(number: 2, title: "Pair")
                 } footer: {
                     Text("On a Mac set up by fleet, run `phone-access pair`. It shows a code to scan and a link to paste.")
                 }
 
                 Section {
-                    field("Address", "192.0.2.10 or a DNS name", $address).keyboardType(.URL)
-                    field("User", "Your user name on the host", $user)
-                    field("Port", "22", $port).keyboardType(.numberPad)
-                    field("Name", "Optional", $name)
+                    Text("A scanned code or pasted link carries the Mac's key. If you type the address, the app shows the key first: compare it before you trust it.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 } header: {
-                    Text("Or type it in")
-                } footer: {
-                    Text("Works with any Mac or Linux host that runs sshd and tmux. You confirm its key on the first connection.")
-                }
-
-                Section {
-                    field("tmux socket", "Default", $socket)
-                } footer: {
-                    Text("Only if you start tmux with `-L`.")
+                    StepTitle(number: 3, title: "Check it is your Mac")
                 }
             }
             .navigationTitle("Add a Mac")
@@ -56,7 +76,7 @@ struct AddHostView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add", action: add).disabled(host == nil)
+                    Button("Add", action: add).disabled(host == nil).tint(Color(.accentFill))
                 }
             }
             .navigationDestination(isPresented: $scanning) {
@@ -109,6 +129,21 @@ struct AddHostView: View {
     }
 }
 
+/// One of the three steps of pairing.
+private struct StepTitle: View {
+    let number: Int
+    let title: LocalizedStringKey
+
+    var body: some View {
+        Label(title, systemImage: "\(number).circle.fill")
+            .font(.headline)
+            .foregroundStyle(.primary)
+            .textCase(nil)
+            .accessibilityLabel(Text("Step \(number): \(Text(title))"))
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// Says what a pairing link would do before it does it: a link can come from
 /// anywhere, and it decides which machine this app trusts.
 struct ConfirmPairingView: View {
@@ -139,6 +174,7 @@ struct ConfirmPairingView: View {
                         if review.needsSecondConfirmation { askingAgain = true } else { accept(doubleChecked: false) }
                     }
                     .disabled(isConflict(review))
+                    .tint(Color(.accentFill))
                 }
             }
             .onAppear { DevelopmentLog.note("Pairing question shown: \(title(review))") }

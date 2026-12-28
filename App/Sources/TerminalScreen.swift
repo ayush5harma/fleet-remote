@@ -6,38 +6,66 @@ import SwiftUI
 struct TerminalScreen: View {
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @AppStorage(.coversTerminal) private var coversTerminal
+    @AppStorage(TerminalAppearance.key) private var appearance = TerminalAppearance.dark
     @State private var showsOptions = false
+    /// The keys and the message field, put away to read.
+    @State private var controlsAreHidden = false
     @Bindable var controller: TerminalController
 
+    private var scheme: ColorScheme { appearance.scheme ?? systemScheme }
+
     var body: some View {
-        TerminalHost(controller: controller)
-            .padding(.horizontal, 4)
+        TerminalHost(controller: controller, dark: scheme == .dark, highContrast: contrast == .increased)
+            .padding(.horizontal, 8)
             .overlay(alignment: .top) { StatusBanner(controller: controller) }
             .overlay {
                 // iOS photographs the app when it leaves the screen, keeps the
                 // picture on disk and shows it to whoever opens the switcher.
                 if coversTerminal, scenePhase != .active { Cover().ignoresSafeArea() }
             }
-            .safeAreaBar(edge: .top) { PaneBar(controller: controller) }
-            .safeAreaBar(edge: .bottom) { InputBar(controller: controller) }
+            .safeAreaBar(edge: .bottom) { InputBar(controller: controller, isHidden: $controlsAreHidden) }
             // Under the keyboard as well, whose corners are round, but not under
-            // a sidebar: that is translucent and would turn dark with it.
-            .background { Color.black.ignoresSafeArea(edges: width == .compact ? .all : .vertical) }
+            // a sidebar: that is translucent and would take its colour.
+            .background { Color(.terminalGround).ignoresSafeArea(edges: width == .compact ? .all : .vertical) }
+            .environment(\.colorScheme, scheme)
             .navigationTitle(controller.title)
+            .navigationSubtitle(subtitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Terminal Options", systemImage: "textformat.size") { showsOptions = true }
+                    Button("Keyboard", systemImage: "keyboard") {
+                        controlsAreHidden = false
+                        controller.toggleKeyboard()
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Keyboard", systemImage: "keyboard") { controller.toggleKeyboard() }
+                    Menu("More", systemImage: "ellipsis") {
+                        Button(
+                            controlsAreHidden ? "Show Controls" : "Hide Controls",
+                            systemImage: controlsAreHidden ? "chevron.up" : "chevron.down"
+                        ) {
+                            if !controlsAreHidden { controller.closeKeyboard() }
+                            controlsAreHidden.toggle()
+                        }
+                        .keyboardShortcut("\\", modifiers: .command)
+                        Button("Terminal Options", systemImage: "textformat.size") { showsOptions = true }
+                            .keyboardShortcut(",", modifiers: .command)
+                    }
+                    .accessibilityIdentifier("terminal-more")
                 }
             }
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarColorScheme(appearance.scheme, for: .navigationBar)
             .sheet(isPresented: $showsOptions) { TerminalOptionsView(controller: controller) }
             // The states behind the pane bar and the quick replies.
             .task(id: controller.host.generation) { await controller.host.keepRefreshing() }
+            .sensoryFeedback(trigger: controller.shownPane?.state) { old, new in
+                // Only a change on this screen: a pane brought to the front
+                // already waiting is no news.
+                old == .working && new == .needsYou ? .warning : nil
+            }
             .alert(
                 questionTitle, isPresented: Binding(get: { controller.question != nil }, set: { if !$0 { controller.question = nil } }),
                 presenting: controller.question
@@ -56,6 +84,10 @@ struct TerminalScreen: View {
             }
     }
 
+    private var subtitle: String {
+        [controller.host.host.name, controller.shownPane?.command ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     private var questionTitle: String {
         switch controller.question {
         case .paste(_, let lines): lines.count == 1 ? "Paste a line that ends with Return?" : "Paste \(lines.count) lines?"
@@ -68,14 +100,16 @@ struct TerminalScreen: View {
 private struct Cover: View {
     var body: some View {
         ZStack {
-            Color.black
-            Label("Hidden in the app switcher", systemImage: "eye.slash").foregroundStyle(.white.opacity(0.7))
+            Color(.terminalGround)
+            Label("Hidden in the app switcher", systemImage: "eye.slash").foregroundStyle(.secondary)
         }
     }
 }
 
 private struct TerminalHost: UIViewRepresentable {
     let controller: TerminalController
+    let dark: Bool
+    let highContrast: Bool
 
     /// SwiftUI can still hold the old wrapper when the layout changes, so the
     /// terminal is moved into a new one instead of being shared.
@@ -104,7 +138,9 @@ private struct TerminalHost: UIViewRepresentable {
         return container
     }
 
-    func updateUIView(_ container: Container, context: Context) {}
+    func updateUIView(_ container: Container, context: Context) {
+        controller.paint(dark: dark, highContrast: highContrast)
+    }
 }
 
 private struct StatusBanner: View {
@@ -119,24 +155,24 @@ private struct StatusBanner: View {
         case .interrupted(let reason):
             banner {
                 Label("Connection lost. Reconnecting.", systemImage: "wifi.exclamationmark").font(.headline)
-                Text("The session is still running on the host. \(reason)").font(.footnote)
-                Button("Reconnect Now") { controller.retry() }.buttonStyle(.bordered)
+                Text("The session is still running on the host. \(reason)").font(.footnote).foregroundStyle(.secondary)
+                Button("Reconnect Now") { controller.retry() }.buttonStyle(.prominent)
             }
         case .ended(let reason):
             banner {
                 Label("Not attached", systemImage: "rectangle.slash").font(.headline)
-                Text(reason).font(.footnote)
-                Button("Attach Again") { controller.retry() }.buttonStyle(.bordered)
+                Text(reason).font(.footnote).foregroundStyle(.secondary)
+                Button("Attach Again") { controller.retry() }.buttonStyle(.prominent)
             }
         }
     }
 
     private func banner(@ViewBuilder content: () -> some View) -> some View {
-        VStack(spacing: 8, content: content)
+        VStack(spacing: 12, content: content)
             .multilineTextAlignment(.center)
-            .padding(16)
-            .glassEffect(.regular, in: .rect(cornerRadius: 20))
+            .padding(20)
+            .glassEffect(.regular, in: .rect(cornerRadius: 24))
+            .frame(maxWidth: 420)
             .padding()
-            .environment(\.colorScheme, .dark)
     }
 }

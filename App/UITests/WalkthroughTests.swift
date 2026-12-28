@@ -28,6 +28,7 @@ final class WalkthroughTests: XCTestCase {
         app.buttons["Done"].tap()
 
         app.buttons["Add a Mac"].firstMatch.tap()
+        app.staticTexts["Type It In"].tap()
         fill("Address", "127.0.0.1")
         fill("User", values["SCRATCH_USER"]!)
         fill("Port", values["SCRATCH_PORT"]!)

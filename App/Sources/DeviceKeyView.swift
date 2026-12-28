@@ -2,41 +2,48 @@ import CoreImage.CIFilterBuiltins
 import FleetRemoteKit
 import SwiftUI
 
-/// The public key and what to do with it.
+/// The public key and what to do with it, as a sheet.
 struct DeviceKeyView: View {
-    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var copied = false
-    @State private var askingToReplace = false
 
     var body: some View {
         NavigationStack {
-            Form {
-                switch model.key {
-                case .success(let key): details(key)
-                case .failure(let error):
-                    Section {
-                        Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
-                        Button("Try Again") { model.reloadIfNeeded() }
+            DeviceKeyForm()
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }.tint(Color(.accentFill))
                     }
                 }
+        }
+    }
+}
+
+struct DeviceKeyForm: View {
+    @Environment(AppModel.self) private var model
+    @State private var askingToReplace = false
+
+    var body: some View {
+        Form {
+            switch model.key {
+            case .success(let key): details(key)
+            case .failure(let error):
                 Section {
-                    Button("Replace This Key", role: .destructive) { askingToReplace = true }
-                } footer: {
-                    Text("Every host then has to be given the new key.")
+                    Label(error.localizedDescription, systemImage: "exclamationmark.triangle")
+                    Button("Try Again") { model.reloadIfNeeded() }
                 }
             }
-            .navigationTitle("This Device's Key")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .confirmationDialog("Replace this device's key?", isPresented: $askingToReplace, titleVisibility: .visible) {
-                Button("Replace", role: .destructive) {
-                    model.replaceKey()
-                    copied = false
-                }
-            } message: {
-                Text("No host will accept this device until you add the new key there.")
+            Section {
+                Button("Replace This Key", role: .destructive) { askingToReplace = true }
+            } footer: {
+                Text("Every host then has to be given the new key.")
             }
+        }
+        .navigationTitle("This Device's Key")
+        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Replace this device's key?", isPresented: $askingToReplace, titleVisibility: .visible) {
+            Button("Replace", role: .destructive) { model.replaceKey() }
+        } message: {
+            Text("No host will accept this device until you add the new key there.")
         }
     }
 
@@ -45,10 +52,7 @@ struct DeviceKeyView: View {
         Section {
             CodeText(text: key.authorizedKeysLine)
                 .accessibilityIdentifier("public-key")
-            Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
-                UIPasteboard.general.string = key.authorizedKeysLine
-                copied = true
-            }
+            CopyKeyButton(line: key.authorizedKeysLine)
         } header: {
             Text("Public key")
         } footer: {
@@ -62,11 +66,12 @@ struct DeviceKeyView: View {
                     .interpolation(.none)
                     .resizable()
                     .scaledToFit()
-                    .frame(maxWidth: 260)
-                    .padding(12)
+                    .frame(maxWidth: 220)
+                    .padding(16)
                     // A code needs a light margin to be read, in dark mode too.
-                    .background(.white, in: .rect(cornerRadius: 12))
+                    .background(.white, in: .rect(cornerRadius: 16))
                     .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
                     .accessibilityLabel("The public key as a QR code")
             }
         }
@@ -85,6 +90,20 @@ struct DeviceKeyView: View {
             return nil
         }
         return UIImage(cgImage: image)
+    }
+}
+
+struct CopyKeyButton: View {
+    let line: String
+    var title: LocalizedStringKey = "Copy"
+    /// What was copied: a replaced key has not been.
+    @State private var copied: String?
+
+    var body: some View {
+        Button(copied == line ? "Copied" : title, systemImage: copied == line ? "checkmark" : "doc.on.doc") {
+            UIPasteboard.general.string = line
+            copied = line
+        }
     }
 }
 

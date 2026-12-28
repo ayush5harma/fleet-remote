@@ -38,6 +38,7 @@ final class TerminalController {
     /// Kept here and not in the SwiftUI view, so that the screen's contents
     /// survive a change between the narrow and the wide layout.
     @ObservationIgnored let view: AskingTerminalView
+    @ObservationIgnored private var painted: [Bool] = []
 
     @ObservationIgnored private var relay: TerminalRelay?
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -69,10 +70,11 @@ final class TerminalController {
             Setting.inputMode(on: host.id, agent: $0)
         }
         view = AskingTerminalView(frame: .zero, font: .monospacedSystemFont(ofSize: Self.savedFontSize, weight: .regular))
-        view.nativeBackgroundColor = .black
-        view.nativeForegroundColor = UIColor(white: 0.92, alpha: 1)
-        view.overrideUserInterfaceStyle = .dark
-        view.keyboardAppearance = .dark
+        // A program's own colours were chosen for some other background: the
+        // view moves the ones that would not read.
+        view.minimumContrastRatio = 4.5
+        // The 256 colours as every terminal has them, not mixed from the 16.
+        view.ansi256PaletteStrategy = .xterm
         if UIAccessibility.isReduceMotionEnabled { view.setCursorStyle(.steadyBlock) }
         // The app has a key row of its own.
         view.inputAccessoryView = nil
@@ -82,8 +84,35 @@ final class TerminalController {
         let relay = TerminalRelay(controller: self)
         self.relay = relay
         view.terminalDelegate = relay
+        paint(dark: true, highContrast: false)
         NotificationCenter.default.addObserver(
             relay, selector: #selector(TerminalRelay.controlWasUsed), name: .terminalViewControlModifierReset, object: view)
+    }
+
+    /// Colours the terminal. The screen says which, and says it again when the
+    /// system's appearance or its contrast changes.
+    func paint(dark: Bool, highContrast: Bool) {
+        let look = [dark, highContrast]
+        guard look != painted else { return }
+        painted = look
+        let traits = UITraitCollection {
+            $0.userInterfaceStyle = dark ? .dark : .light
+            $0.accessibilityContrast = highContrast ? .high : .normal
+        }
+        func color(_ resource: ColorResource) -> UIColor { UIColor(resource: resource).resolvedColor(with: traits) }
+        view.overrideUserInterfaceStyle = traits.userInterfaceStyle
+        view.keyboardAppearance = dark ? .dark : .light
+        view.installColors(
+            (dark ? TerminalPalette.dark : TerminalPalette.light).colors.map { hex in
+                // 0...255 to 0...65535.
+                func part(_ shift: UInt32) -> UInt16 { UInt16(hex >> shift & 255) * 257 }
+                return SwiftTerm.Color(red: part(16), green: part(8), blue: part(0))
+            })
+        view.nativeForegroundColor = color(.terminalText)
+        // Not backgroundColor as well: the view then draws default cells black.
+        view.nativeBackgroundColor = color(.terminalGround)
+        view.caretColor = color(.accent)
+        view.selectedTextBackgroundColor = color(.accent).withAlphaComponent(0.35)
     }
 
     /// Called when the view has a size, so that tmux draws once and at the
@@ -386,12 +415,12 @@ final class TerminalController {
     }
 
     func toggleKeyboard() {
-        if isTyping {
-            _ = view.resignFirstResponder()
-            composer?.resignFirstResponder()
-        } else {
-            startTyping()
-        }
+        if isTyping { closeKeyboard() } else { startTyping() }
+    }
+
+    func closeKeyboard() {
+        _ = view.resignFirstResponder()
+        composer?.resignFirstResponder()
     }
 
     func resized(columns: Int, rows: Int) {
