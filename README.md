@@ -8,7 +8,7 @@ It is made for coding agents (Claude Code, Codex and others) that run in tmux wh
 
 <p align="center"><img src="docs/screenshots/ipad-terminal.png" width="720" alt="iPad: what needs you and the other sessions in the sidebar, the terminal beside them"></p>
 
-This is early software: one real iPhone, one real Mac, over Tailscale. See [what was tested](#what-was-tested).
+This is early software: one real iPhone, one real iPad and one real Mac, over Tailscale. See [what was tested](#what-was-tested).
 
 | Sessions | One pane | All panes | A message |
 | --- | --- | --- | --- |
@@ -79,19 +79,19 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 
 ## What was tested
 
-**On a real iPhone**, on 28 December 2026, against a Mac with fleet's `phone-access`, over Tailscale:
+Version 0.3.0, on 28 December 2026, against one Mac with fleet's `phone-access`, over Tailscale and with shells in the panes.
 
-- pairing by scanning the code
-- the screen for a key the Mac does not accept yet, then adding the key on the Mac
-- logging in with the key in the Secure Enclave
-- attaching to a session
-- with 0.2.0, in a window of four shells: opening a pane full screen, all the pane controls, messages of one and two lines, the quick replies, the extra keys, and the Mac's layout coming back after going back, leaving the app and killing it
+**On a real iPhone and a real iPad:**
 
-**On a real iPad**, the same day, over Tailscale: its key, pairing with a link, the list beside the terminal, zoom, the next, previous and a chosen pane, messages, quick replies and every key of the key row, in both orientations and in a narrow window. The Mac's layout came back after leaving, after 16 seconds in another app and after closing the app. Version 0.2.0 shows an empty terminal when a narrow window is made wide again; closing the app and opening it again helps, and the fix is on `main`.
+- updating from 0.2.0: the paired Mac and the device's key stay
+- the lists with what needs you first, zooming out and in, the next and previous pane, a message, the quick replies and the keys
+- every orientation the device turns to, with the keyboard down and up, and light and dark
+- the Mac's layout coming back: after going back on the iPhone, after another app and after closing the app on the iPad
+- on the iPad, a narrow window made wide again with a session open
 
-**Only in the simulator:** attaching again after the network drops.
+**With 0.1.0 or 0.2.0, not again since:** pairing, by the code on the iPhone and by a link on the iPad, and on the iPhone the screen for a key the Mac does not accept yet.
 
-**The 0.3.0 design** has been seen only in the simulator, on phones 375 and 402 points wide and an 11-inch iPad. The walkthrough includes making a narrow iPad window wide with a session open.
+**Only in the simulator:** attaching again after the network drops, and the terminal at every text size with the keyboard up, which must not end tmux.
 
 **Only in automated tests:** a changed host key, and a host without `phone-access`.
 
