@@ -1,5 +1,6 @@
-// Draws the app icon: a glass orb whose dark visor is a terminal at its prompt,
-// with a signal leaving it. Run as
+// Draws the app icon: a terminal card at its prompt, with a second card turned
+// behind it. Redrawn from the owner's picture, whose coordinates (512 x 450,
+// y down) and colours are kept below. Run as
 //   swift scripts/make-icon.swift OUTPUT.png light|dark [--rounded]
 // iOS masks the square itself; --rounded draws the tile for the README.
 import AppKit
@@ -37,66 +38,80 @@ func gradient(_ stops: [(Double, CGColor)]) -> CGGradient {
 }
 let pastEnds: CGGradientDrawingOptions = [.drawsBeforeStartLocation, .drawsAfterEndLocation]
 
+// The tile.
 context.drawLinearGradient(
-    gradient(dark ? [(0, color(0x0B1026)), (1, color(0x04050D))] : [(0, color(0x16307A)), (1, color(0x0A0F33))]),
+    gradient(dark ? [(0, color(0x16211F)), (1, color(0x070C0B))] : [(0, color(0xFCFDFD)), (1, color(0xEAF1EF))]),
     start: CGPoint(x: 0, y: side), end: CGPoint(x: side, y: 0), options: pastEnds)
 
-// The signal, behind the orb, inside the icon's mask.
-let center = CGPoint(x: 476, y: 476), radius = 356.0
-context.setLineCap(.round)
-context.setLineWidth(40)
-for (distance, stroke) in [(432.0, color(0x7DF3FF)), (512.0, color(0xB86BFF, 0.85))] {
-    context.setStrokeColor(stroke)
-    context.addArc(center: center, radius: distance, startAngle: .pi * 0.155, endAngle: .pi * 0.345, clockwise: false)
-    context.strokePath()
+// From here on in the picture's own coordinates, its cards centred on the tile.
+context.translateBy(x: side / 2, y: side / 2)
+context.scaleBy(x: 2.1, y: -2.1)
+context.translateBy(x: -242, y: -210)
+
+func card(_ width: Double, _ height: Double, radius: Double, turned degrees: Double) -> CGPath {
+    var turn = CGAffineTransform(translationX: 242, y: 210).rotated(by: degrees * .pi / 180)
+    return CGPath(
+        roundedRect: CGRect(x: -width / 2, y: -height / 2, width: width, height: height),
+        cornerWidth: radius, cornerHeight: radius, transform: &turn)
 }
+let front = card(370, 286, radius: 42, turned: 0)
+let back = card(334, 326, radius: 56, turned: -8.7)
 
-// The orb: lit from the left, violet where it turns away.
-let orb = CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
 context.saveGState()
-context.setShadow(offset: CGSize(width: 0, height: -20), blur: 70, color: color(0x02030F, 0.7))
-context.setFillColor(color(0x5A55F0))
-context.fillEllipse(in: orb)
+context.setShadow(offset: CGSize(width: 0, height: -14), blur: 44, color: color(0x03201A, dark ? 0.7 : 0.28))
+context.addPath(back)
+context.setFillColor(color(0x4BCA70))
+context.fillPath()
 context.restoreGState()
+
+// The card behind: green above, running from green to sky blue below.
 context.saveGState()
-context.addEllipse(in: orb)
+context.addPath(back)
 context.clip()
-context.drawRadialGradient(
-    gradient([(0, color(0x8CF8FF)), (0.34, color(0x63CBFB)), (0.62, color(0x5D7BF7)), (0.84, color(0x8A3BF0)), (1, color(0xB41BE8))]),
-    startCenter: CGPoint(x: 300, y: 610), startRadius: 0, endCenter: CGPoint(x: 340, y: 580), endRadius: 660, options: pastEnds)
-// A soft highlight high on the glass.
-context.translateBy(x: 372, y: 728)
-context.rotate(by: .pi * 0.16)
-context.scaleBy(x: 1, y: 0.42)
-context.drawRadialGradient(
-    gradient([(0, color(0xFFFFFF, 0.6)), (1, color(0xFFFFFF, 0))]),
-    startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: 170, options: [])
+context.clip(to: CGRect(x: 0, y: 0, width: 512, height: 210))
+context.drawLinearGradient(
+    gradient([(0, color(0x5ACD7B)), (1, color(0x4ACA6F))]),
+    start: CGPoint(x: 150, y: 55), end: CGPoint(x: 330, y: 55), options: pastEnds)
+context.restoreGState()
+context.saveGState()
+context.addPath(back)
+context.clip()
+context.clip(to: CGRect(x: 0, y: 210, width: 512, height: 240))
+context.drawLinearGradient(
+    gradient([(0, color(0x15AE6E)), (0.17, color(0x1DB87C)), (0.42, color(0x49BEAB)), (0.7, color(0x66C8DA)), (0.85, color(0x80CDF4)), (1, color(0x9AD3F6))]),
+    start: CGPoint(x: 115, y: 360), end: CGPoint(x: 340, y: 360), options: pastEnds)
 context.restoreGState()
 
-// The visor, tilted as if looking up at you, with the prompt on it.
+// The front card is dark glass: bright where the card behind lies under it,
+// near black in the two slivers where it does not.
 context.saveGState()
-context.translateBy(x: 486, y: 432)
-context.rotate(by: .pi * 0.055)
-let visor = CGRect(x: -262, y: -168, width: 524, height: 336)
-let visorPath = CGPath(roundedRect: visor, cornerWidth: 160, cornerHeight: 160, transform: nil)
-context.addPath(visorPath)
+context.addPath(front)
 context.clip()
 context.drawLinearGradient(
-    gradient([(0, color(0x0A1440)), (0.6, color(0x123A86)), (1, color(0x2F7CC8))]),
-    start: CGPoint(x: -120, y: 168), end: CGPoint(x: 120, y: -168), options: pastEnds)
-context.addPath(visorPath)
-context.setLineWidth(20)
-context.setStrokeColor(color(0xBFEBFF, 0.55))
-context.strokePath()
-context.setLineWidth(46)
-context.setLineJoin(.round)
-context.setStrokeColor(color(0xFFFFFF))
-context.addLines(between: [CGPoint(x: -136, y: 74), CGPoint(x: -52, y: 0), CGPoint(x: -136, y: -74)])
-context.strokePath()
-context.setStrokeColor(color(0x7DF3FF))
-context.addLines(between: [CGPoint(x: 22, y: -74), CGPoint(x: 136, y: -74)])
-context.strokePath()
+    gradient([(0, color(0x0F2C28)), (1, color(0x0B3029))]),
+    start: CGPoint(x: 242, y: 67), end: CGPoint(x: 242, y: 353), options: pastEnds)
+context.setShadow(offset: .zero, blur: 14, color: color(0x0E5240, 0.9))
+context.addPath(back)
+context.setFillColor(color(0x0D4638))
+context.fillPath()
+context.setShadow(offset: .zero, blur: 0, color: nil)
+context.addPath(back)
+context.clip()
+context.drawLinearGradient(
+    gradient([(0, color(0x0F2F2A)), (0.25, color(0x0E3B32)), (0.55, color(0x0C5A46)), (0.83, color(0x107954)), (1, color(0x0B8559))]),
+    start: CGPoint(x: 242, y: 72), end: CGPoint(x: 242, y: 345), options: pastEnds)
 context.restoreGState()
+
+// The prompt.
+context.setLineCap(.round)
+context.setLineJoin(.round)
+context.setStrokeColor(color(0xFCFCFC))
+context.setLineWidth(25)
+context.addLines(between: [CGPoint(x: 129, y: 128), CGPoint(x: 192, y: 162), CGPoint(x: 129, y: 196)])
+context.strokePath()
+context.setLineWidth(27)
+context.addLines(between: [CGPoint(x: 221, y: 223), CGPoint(x: 297, y: 223)])
+context.strokePath()
 
 let image = NSBitmapImageRep(cgImage: context.makeImage()!)
 try image.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: arguments[1]))
