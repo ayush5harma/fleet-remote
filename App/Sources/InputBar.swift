@@ -7,6 +7,7 @@ import SwiftUI
 /// have, and the field to write a message in.
 struct InputBar: View {
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.verticalSizeClass) private var height
     let controller: TerminalController
     @Binding var isHidden: Bool
     let keyboardIsUp: Bool
@@ -29,6 +30,15 @@ struct InputBar: View {
         return window
     }
 
+    /// A phone on its side has room for one row over its keyboard. A second one
+    /// pushed Send under the keyboard and itself into the title. The answers
+    /// come back with the keyboard down.
+    private var hasRoomForOneRow: Bool { keyboardIsUp && height == .compact }
+
+    private var showsKeys: Bool {
+        hasRoomForOneRow ? controller.inputMode == .keys : !folds || keysWithReplies
+    }
+
     /// The shown pane waits, or another on this Mac does.
     private var somethingWaits: Bool { needsYou || !controller.host.waiting.isEmpty }
 
@@ -47,10 +57,12 @@ struct InputBar: View {
             VStack(spacing: 8) {
                 if let panes { PaneBar(controller: controller, window: panes) }
                 // The pane bar says who waits; without it the replies do.
-                if needsYou { QuickReplies(controller: controller, showsBubble: panes == nil) }
-                if !folds || keysWithReplies { KeyRow(controller: controller, repliesShow: needsYou) }
+                // Conditions and not branches: another message field would not
+                // have the keyboard.
+                if needsYou, !hasRoomForOneRow { QuickReplies(controller: controller, showsBubble: panes == nil) }
+                if showsKeys { KeyRow(controller: controller, repliesShow: needsYou && !hasRoomForOneRow) }
                 if controller.inputMode == .composer {
-                    ComposerRow(controller: controller, keys: folds ? $keysWithReplies : nil)
+                    ComposerRow(controller: controller, keys: folds && !hasRoomForOneRow ? $keysWithReplies : nil)
                 }
             }
         }
@@ -411,8 +423,10 @@ private struct ComposerField: UIViewRepresentable {
         guard let width = proposal.width, width > 0, width < .infinity else { return nil }
         let wanted = field.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         let line = field.font?.lineHeight ?? 20
-        // Five lines of accessibility text would leave the terminal none.
-        let lines: CGFloat = context.environment.dynamicTypeSize.isAccessibilitySize ? 2 : 5
+        // Five lines of accessibility text would leave the terminal none, and
+        // so would two on a phone held sideways.
+        let isLarge = context.environment.dynamicTypeSize.isAccessibilitySize
+        let lines: CGFloat = context.environment.verticalSizeClass == .compact ? (isLarge ? 1 : 2) : (isLarge ? 2 : 5)
         return CGSize(width: width, height: min(max(wanted, 48), line * lines + 26))
     }
 }

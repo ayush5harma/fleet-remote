@@ -188,6 +188,9 @@ private struct TerminalHost: UIViewRepresentable {
         init(controller: TerminalController) {
             self.controller = controller
             super.init(frame: .zero)
+            // With no height left the terminal keeps its last size, and would
+            // show behind the controls.
+            clipsToBounds = true
             controller.places.add(self)
         }
 

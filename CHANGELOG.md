@@ -8,7 +8,8 @@ before a paste work as before.
 - Fixed: the app could end the tmux server, and every session in it. Asked by
   tmux how big it was, the terminal answered one row when the keyboard and large
   text left it that, and tmux 3.8 exits on it. 0.2.0 does this too. The app no
-  longer answers; tmux has the size from the connection.
+  longer answers; tmux has the size from the connection, and that is never under
+  two columns by three rows.
 
 - One theme from the icon, with light, dark and increased-contrast colours. A
   state has its own word and symbol as well as its colour. Green is for what can
@@ -22,6 +23,8 @@ before a paste work as before.
 - The pane bar moved to the bottom, with the quick replies, keys and message
   field. It steps aside while the phone's keyboard is up, and Hide Controls puts
   everything away to read.
+- A phone on its side shows one row over its keyboard, the message field or the
+  keys, so that Send stays in reach.
 - The pane's title is whole: Keyboard moved into More, and a button to put the
   keyboard down is in the bar while it is up.
 - This Device's Key moved into a More menu.
