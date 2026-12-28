@@ -50,6 +50,13 @@ requests that the test makes up. No real `sudo`, PAM or `/var/db` is involved. T
 simulator cannot make a key bound to a face, so there the app asks Face ID itself
 before it signs with an ordinary key; that code is not in a device build.
 
+Its Mac is a stand-in. With `FLEET_CHECKOUT=/path/to/fleet` in front, the same
+script puts fleet's last commit there in its place: the real `phone-access
+approvals` and `approver`, and the code of its PAM module, which writes the
+requests and judges the answers. All of it works on a scratch folder and as you.
+What it cannot show is a real `sudo`, so sudo's own options are only in the unit
+tests.
+
 ## Style
 
 - Comments say why, or what was measured. No emoji in code, documents or commits.
