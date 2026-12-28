@@ -175,12 +175,15 @@ public actor HostClient {
 
     public enum AnswerFailure: Error, Hashable, Sendable, LocalizedError {
         case refused(String)
+        /// It came too late: the request had ended.
+        case nobodyWaits
         /// The connection failed while the answer was on its way.
         case mayHaveArrived
 
         public var errorDescription: String? {
             switch self {
             case .refused(let detail): "The Mac did not take the answer: \(detail)"
+            case .nobodyWaits: "The Mac did not take the answer: the request had ended."
             case .mayHaveArrived: "The Mac did not confirm the answer. Look at the terminal where sudo waits."
             }
         }
@@ -234,12 +237,12 @@ public actor HostClient {
                     var lines = LineReader(longest: ApprovalEvent.longestLine)
                     for try await bytes in watch.output {
                         for line in try lines.add(bytes) {
-                            let event: ApprovalEvent
+                            let event: ApprovalEvent?
                             do throws(ApprovalRefusal) { event = try ApprovalEvent(line: line) } catch {
                                 throw WatchFailure.unreadable(error.localizedDescription)
                             }
                             lastWord.heard()
-                            await receive(event)
+                            if let event { await receive(event) }
                             // A Mac says a handful of things a minute. One that
                             // never stops must not keep this device busy.
                             try await Task.sleep(for: .milliseconds(20))
@@ -274,7 +277,10 @@ public actor HostClient {
         } catch {
             throw AnswerFailure.mayHaveArrived
         }
-        guard result.status == 0 else { throw AnswerFailure.refused(HostContract.said(result.errorText)) }
+        guard result.status == 0 else {
+            throw HostContract.meansNobodyWaits(result.errorText)
+                ? AnswerFailure.nobodyWaits : .refused(HostContract.said(result.errorText))
+        }
     }
 
     /// Whether the connection still carries data. A phone that changed network

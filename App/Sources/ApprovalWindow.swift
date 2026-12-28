@@ -52,6 +52,7 @@ final class ApprovalWindow {
         window.isHidden = true
         window.windowScene = nil
         self.window = nil
+        center.hasClosed()
         // Hardware keys go to the key window.
         appWindow?.makeKey()
         typing?.becomeFirstResponder()
@@ -89,7 +90,11 @@ private struct CurrentRequest: View {
         Group {
             // By all of it: the Mac chooses the ids, and what was read of one
             // request must not count for other bytes under the same one.
-            if let item = center.queue.current ?? last { ApprovalSheet(item: item).id(item) }
+            if center.showsAll {
+                ApprovalList()
+            } else if let item = center.queue.current ?? last {
+                ApprovalSheet(item: item).id(item)
+            }
         }
         .onChange(of: center.queue.current, initial: true) { _, current in
             if let current { last = current }

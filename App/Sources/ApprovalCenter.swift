@@ -31,19 +31,13 @@ final class ApprovalCenter {
         case failed(String)
     }
 
-    /// Where the request on the screen stands.
-    enum Step: Equatable {
-        case deciding
-        case asking
-        case sending
-        case sent(approved: Bool)
-        /// `final` when there is nothing left to answer.
-        case failed(String, final: Bool)
-    }
-
     private(set) var key: Result<ApprovalKey?, any Error>
     private(set) var queue = ApprovalQueue()
-    private(set) var step = Step.deciding
+    /// Whether the list of all that wait is up, in place of the one that is open.
+    private(set) var showsAll = false
+    /// Whether the one on the screen came there by itself, under a finger that
+    /// had just answered another.
+    private(set) var hasMovedOn = false
     private(set) var listening: [RemoteHost.ID: Listening] = [:]
     private(set) var approvers: [RemoteHost.ID: [Approver]] = [:]
     /// The hosts that said that they have this device's key, and those where the
@@ -60,8 +54,6 @@ final class ApprovalCenter {
     @ObservationIgnored private var hosts: [HostModel] = []
     @ObservationIgnored private var clocks: [RemoteHost.ID: MacClock] = [:]
     @ObservationIgnored private var answering: Task<Void, Never>?
-    /// The request that `step` is about.
-    @ObservationIgnored private var shown: ApprovalQueue.Item?
     @ObservationIgnored private var inFront = false
     @ObservationIgnored private lazy var window = ApprovalWindow(center: self)
 
@@ -189,7 +181,9 @@ final class ApprovalCenter {
         listeners[host] = nil
         clocks[host] = nil
         // What still waits comes again with the next watch.
+        let open = queue.current
         queue.forget(host)
+        if open != nil, queue.current != open { hasMovedOn = true }
         switch listening[host] {
         case .listening, .turnedOff, .elsewhere, .doubtful, .failed: listening[host] = .starting
         default: break
@@ -198,13 +192,15 @@ final class ApprovalCenter {
     }
 
     private func run(_ host: HostModel) async {
-        var pace = RefreshPace()
+        var pace = ListeningPace()
         var refused: Int?
-        var turnedAway = 0
         while !Task.isCancelled {
-            // Joins a connection that is there and makes none of its own to a
-            // host that never answered. One that refused is the user's to ask.
-            guard let client = host.client, host.network != nil, refused != host.generation else {
+            // Offered or not, a host never asked yet shows nothing.
+            let hadTheKey = enrolled.has(usableKey?.fingerprint, host.id)
+            // Joins a connection that is there. One of its own it makes only to
+            // a host that has this device's key, whatever screen is open. One
+            // that refused is the user's to ask.
+            guard let client = host.client, host.network != nil || hadTheKey, refused != host.generation else {
                 try? await Task.sleep(for: .seconds(1))
                 continue
             }
@@ -213,11 +209,10 @@ final class ApprovalCenter {
             } catch {
                 guard !Task.isCancelled else { return }
                 DevelopmentLog.note("Stopped listening for sudo: \(error)")
-                if listening[host.id] == .listening { (pace, turnedAway) = (RefreshPace(), 0) }
-                // Offered or not, a host never asked yet shows nothing.
+                if listening[host.id] == .listening { pace = ListeningPace() }
                 let hadTheKey = enrolled.has(usableKey?.fingerprint, host.id)
                 let known = isOffered(by: host.id) || hadTheKey
-                var pause = pace.next(after: error) ?? .seconds(60)
+                let pause = pace.next(after: error, hasKey: hadTheKey)
                 switch error {
                 case HostClient.WatchFailure.notOffered:
                     // Turned off here too, nobody waits for anything from it.
@@ -226,7 +221,6 @@ final class ApprovalCenter {
                         return
                     }
                     listening[host.id] = .doubtful(.noLongerOffered)
-                    pause = .seconds(60)
                 case HostClient.WatchFailure.turnedOff:
                     // A Mac that never asked this device is none of its business.
                     guard known else {
@@ -234,16 +228,11 @@ final class ApprovalCenter {
                         return
                     }
                     listening[host.id] = .turnedOff
-                    pause = .seconds(60)
                 case HostClient.WatchFailure.notEnrolled:
                     listening[host.id] = hadTheKey ? .doubtful(.keyGone) : .notEnrolled
                     return
                 case HostClient.WatchFailure.elsewhere:
-                    // The first time it can be this device's own last watch,
-                    // which the Mac has not noticed the end of.
-                    turnedAway += 1
-                    listening[host.id] = turnedAway > 1 ? .elsewhere : .starting
-                    pause = .seconds(turnedAway > 1 ? 20 : 3)
+                    listening[host.id] = pace.isTaken ? .elsewhere : .starting
                 case is HostClient.WatchFailure, is ApprovalRefusal:
                     listening[host.id] = known ? .failed(error.localizedDescription) : .unknown
                 default: listening[host.id] = known ? .starting : .unknown
@@ -287,6 +276,11 @@ final class ApprovalCenter {
             DevelopmentLog.note("A sudo request came\(isNew ? "" : " again")")
             if isNew { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
             showQueue()
+        case .gone(let id):
+            // What it says takes a request away and nothing else.
+            if queue.withdraw(.init(host: host.id, request: id)) { answering?.cancel() }
+            showQueue()
+        case .about(let id, let asker): queue.add(asker, about: .init(host: host.id, request: id))
         }
     }
 
@@ -303,23 +297,49 @@ final class ApprovalCenter {
 
     // MARK: Answering
 
-    private func showQueue() {
-        if shown != queue.current {
-            shown = queue.current
-            step = .deciding
+    /// Where the open request stands.
+    var step: ApprovalQueue.Step { queue.current.map { queue.step(of: $0.id) } ?? .deciding }
+
+    var isBusy: Bool {
+        switch step {
+        case .asking, .sending, .sent: true
+        default: false
         }
+    }
+
+    private func showQueue() {
         window.set(shown: queue.current != nil)
+    }
+
+    func showAll() {
+        if !isBusy { showsAll = true }
+    }
+
+    /// From the list, by the user's own tap.
+    func open(_ item: ApprovalQueue.Item) {
+        queue.open(item.id)
+        (showsAll, hasMovedOn) = (false, false)
+    }
+
+    /// Away from the list, back to the one that was open.
+    func closeAll() {
+        showsAll = false
+    }
+
+    /// The window is gone, and the next request starts anew.
+    func hasClosed() {
+        (showsAll, hasMovedOn) = (false, false)
     }
 
     func approve(_ item: ApprovalQueue.Item) {
         guard isFree(for: item), case .success(let request) = item.content, let key = usableKey else { return }
-        step = .asking
+        queue.set(.asking, for: item.id)
         // A question about something that is over would still be on the screen.
         let ending = Task {
             try await Task.sleep(until: item.deadline, clock: .continuous)
-            guard queue.current == item, step == .asking else { return }
+            guard queue.step(of: item.id) == .asking else { return }
             answering?.cancel()
-            step = .deciding
+            queue.set(.deciding, for: item.id)
         }
         answering = Task {
             defer { ending.cancel() }
@@ -329,7 +349,7 @@ final class ApprovalCenter {
                 try Task.checkCancellation()
                 guard queue.current == item else { return }
                 // The card says that it is over.
-                guard !item.hasExpired() else { return step = .deciding }
+                guard !item.hasExpired() else { return queue.set(.deciding, for: item.id) }
                 try await send(.approve(request, key: key.fingerprint, signature: signature), for: item)
             } catch {
                 fail(error, item)
@@ -339,7 +359,7 @@ final class ApprovalCenter {
 
     func deny(_ item: ApprovalQueue.Item) {
         guard isFree(for: item), let answer = ApprovalAnswer.deny(id: item.id.request) else { return }
-        step = .sending
+        queue.set(.sending, for: item.id)
         answering = Task {
             do { try await send(answer, for: item) } catch { fail(error, item) }
         }
@@ -363,10 +383,19 @@ final class ApprovalCenter {
     private func send(_ answer: ApprovalAnswer, for item: ApprovalQueue.Item) async throws {
         guard let client = hosts.first(where: { $0.id == item.id.host })?.client else { throw SSHFailure.closed }
         guard queue.current == item else { return }
-        step = .sending
-        try await client.answer(answer)
+        // From here on the Mac's word that the request is gone changes nothing:
+        // it can be gone because of this answer.
+        queue.set(.sending, for: item.id)
+        if answer.approves { queue.approvalLeft(item.id) }
+        do {
+            try await client.answer(answer)
+        } catch {
+            // Every other failure means that it did not arrive or was not taken.
+            if answer.approves, error as? HostClient.AnswerFailure != .mayHaveArrived { queue.approvalFailed(item.id) }
+            throw error
+        }
         guard queue.current == item else { return }
-        step = .sent(approved: answer.approves)
+        queue.set(.sent(approved: answer.approves), for: item.id)
         try? await Task.sleep(for: .milliseconds(answer.approves ? 1200 : 300))
         if queue.current == item { finish(item) }
     }
@@ -374,16 +403,16 @@ final class ApprovalCenter {
     private func fail(_ error: any Error, _ item: ApprovalQueue.Item) {
         // Another request may be on the screen, or none.
         guard !Task.isCancelled, queue.current == item else { return }
-        let isFinal =
-            switch error {
-            case HostClient.AnswerFailure.refused, HostClient.AnswerFailure.mayHaveArrived: true
-            default: false
-            }
-        step = .failed(error.localizedDescription, final: isFinal)
+        switch error {
+        case HostClient.AnswerFailure.nobodyWaits: queue.set(.withdrawn, for: item.id)
+        case is HostClient.AnswerFailure: queue.set(.failed(error.localizedDescription, final: true), for: item.id)
+        default: queue.set(.failed(error.localizedDescription, final: false), for: item.id)
+        }
     }
 
     private func finish(_ item: ApprovalQueue.Item) {
         queue.finish(item.id)
+        hasMovedOn = queue.current != nil
         showQueue()
     }
 }

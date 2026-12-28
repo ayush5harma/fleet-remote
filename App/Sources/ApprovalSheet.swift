@@ -31,15 +31,20 @@ struct ApprovalSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationSubtitle(others)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItemGroup(placement: .topBarLeading) {
                     Menu("More", systemImage: "ellipsis") {
                         Button("Stop Listening to This Mac", systemImage: "lock.slash") {
                             center.stopListening(to: item.id.host)
                         }
                     }
+                    // There with only one too: a button that came with the
+                    // second would push its neighbours.
+                    Button("All That Wait", systemImage: "list.bullet") { center.showAll() }
+                        .disabled(center.isBusy)
+                        .accessibilityIdentifier("approval-all")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    TimeLeft(seconds: item.secondsLeft(at: now), hasExpired: hasExpired)
+                    if !isWithdrawn { TimeLeft(seconds: item.secondsLeft(at: now), hasExpired: hasExpired) }
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
@@ -56,6 +61,10 @@ struct ApprovalSheet: View {
             default: nil
             }
         }
+        // The buttons go with it, and the eye may be elsewhere.
+        .onChange(of: isWithdrawn) {
+            if isWithdrawn { AccessibilityNotification.Announcement(withdrawn).post() }
+        }
         .task {
             try? await Task.sleep(for: .seconds(1))
             hasSettled = true
@@ -69,8 +78,11 @@ struct ApprovalSheet: View {
 
     private var hasExpired: Bool { item.hasExpired(at: now) }
 
+    private var isWithdrawn: Bool { center.step == .withdrawn }
+
     private var others: LocalizedStringKey {
-        switch center.queue.waitingBehindCurrent(at: now) {
+        if let place = center.queue.place(at: now) { return place.of > 1 ? "\(place.number) of \(place.of)" : "" }
+        return switch center.queue.waiting(at: now).count {
         case 0: ""
         case 1: "1 more is waiting"
         case let count: "\(count) more are waiting"
@@ -79,15 +91,19 @@ struct ApprovalSheet: View {
 
     @ViewBuilder
     private var content: some View {
+        let asker = center.queue.asker(of: item.id)
         switch item.content {
-        case .success(let request): RequestDetails(request: request, hostName: item.hostName)
+        case .success(let request): RequestDetails(request: request, asker: asker, hostName: item.hostName)
         case .failure(let refusal):
             VStack(alignment: .leading, spacing: 12) {
+                if let asker { AskerCard(asker: asker, request: nil) }
                 Image(systemName: "xmark.shield").font(.largeTitle).foregroundStyle(.red).accessibilityHidden(true)
                 Text("This request cannot be approved here").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Text(verbatim: refusal.localizedDescription).accessibilityIdentifier("approval-refusal")
-                Text("Deny it to let sudo go on to its next way of asking, such as Touch ID or the password at the Mac.")
-                    .foregroundStyle(.secondary)
+                if !isOver {
+                    Text("Deny it to let sudo go on to its next way of asking, such as Touch ID or the password at the Mac.")
+                        .foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -99,15 +115,18 @@ struct ApprovalSheet: View {
 
     private var isOver: Bool {
         if case .failed(_, final: true) = center.step { return true }
-        return hasExpired && !isBusy
+        return isWithdrawn || hasExpired && !center.isBusy
     }
 
-    private var isBusy: Bool {
-        switch center.step {
-        case .asking, .sending, .sent: true
-        default: false
-        }
+    /// What this device did, and no more: an approval that left it and was
+    /// never confirmed may have counted.
+    private var outcome: String {
+        center.queue.mayBeApproved(item.id)
+            ? "\(item.hostName) did not confirm the approval that this \(Device.name) sent, so look at the terminal where sudo waited."
+            : "Nothing was approved from this \(Device.name)."
     }
+
+    private var withdrawn: String { "This request is no longer waiting on \(item.hostName). \(outcome)" }
 
     private var answers: some View {
         VStack(spacing: 12) {
@@ -128,7 +147,7 @@ struct ApprovalSheet: View {
                     HStack(spacing: 12) { buttons }
                     VStack(spacing: 12) { buttons }
                 }
-                .disabled(isBusy)
+                .disabled(center.isBusy)
             }
         }
         .padding()
@@ -144,6 +163,8 @@ struct ApprovalSheet: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
+        // A second tap meant for the one before must not answer this one.
+        .disabled(center.hasMovedOn && !hasSettled)
         .accessibilityIdentifier("approval-deny")
         if isRequest {
             Button { center.approve(item) } label: {
@@ -170,10 +191,11 @@ struct ApprovalSheet: View {
                 .foregroundStyle(.red)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("approval-problem")
+        case .withdrawn:
+            Text(verbatim: withdrawn).accessibilityIdentifier("approval-withdrawn")
         case .deciding:
             if hasExpired {
-                Label("This request has expired. Nothing was approved.", systemImage: "clock.badge.xmark")
-                    .accessibilityIdentifier("approval-expired")
+                Text(verbatim: "This request has expired. \(outcome)").accessibilityIdentifier("approval-expired")
             } else if isRequest, !hasSeenTheEnd {
                 Label("Scroll to the end to approve", systemImage: "arrow.down")
                     .foregroundStyle(.secondary)
@@ -182,7 +204,7 @@ struct ApprovalSheet: View {
     }
 }
 
-private struct TimeLeft: View {
+struct TimeLeft: View {
     let seconds: Int
     let hasExpired: Bool
 
@@ -207,11 +229,13 @@ private struct TimeLeft: View {
 
 private struct RequestDetails: View {
     let request: ApprovalRequest
+    let asker: Asker?
     let hostName: String
 
     var body: some View {
         let warnings = request.warnings
         VStack(alignment: .leading, spacing: 20) {
+            AskerCard(asker: asker, request: request)
             Text(verbatim: "\(what) as \(ApprovalWarning.quote(request.runsAs))?")
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
@@ -253,13 +277,14 @@ private struct RequestDetails: View {
         VStack(alignment: .leading, spacing: 14) {
             Fact(title: request.editedFiles == nil ? "Runs as" : "Edits as", value: request.runsAs)
             if let group = request.runsInGroup { Fact(title: "In the group", value: group) }
-            Fact(title: "Asked by", value: "\(request.user) (\(request.uid))")
+            Fact(title: "Mac user", value: "\(request.user) (\(request.uid))")
             Fact(title: "Folder", value: request.folder)
             Fact(title: "Started by the program", value: request.parent)
             Fact(
                 title: "Terminal",
                 value: request.terminal.isEmpty && request.pane.isEmpty
                     ? "none" : [request.terminal, request.pane].filter { !$0.isEmpty }.joined(separator: ", pane "))
+            if let process = request.process { Fact(title: "Process", value: String(process)) }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -283,6 +308,94 @@ private struct RequestDetails: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// Where a request comes from, in the few words that tell sessions apart.
+private struct AskerCard: View {
+    let asker: Asker?
+    /// `nil` where it cannot be read.
+    let request: ApprovalRequest?
+    @State private var isOpen = false
+
+    var body: some View {
+        if let asker, !asker.name.isEmpty || !asker.why.isEmpty {
+            // Unlike the facts below: an outline of dashes and no ground.
+            Button { withAnimation { isOpen.toggle() } } label: { account(asker) }
+                .buttonStyle(.plain)
+                .accessibilityHint(isOpen ? "Shows less" : "Shows all of it")
+                .accessibilityIdentifier("approval-asker")
+        } else if let request {
+            VStack(alignment: .leading, spacing: 3) {
+                RequestText(Asker.name(nil, request), style: .headline)
+                RequestText(Asker.place(asker, request), style: .subheadline, lines: 2).foregroundStyle(.secondary)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("approval-asker")
+        }
+    }
+
+    private func account(_ asker: Asker) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("By its own account").font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.down")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+            if isOpen {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(asker.values, id: \.title) { Fact(title: $0.title, value: $0.value) }
+                    Text("The Mac looked up these names, and the words are the session's own. They help you find it and prove nothing. What you approve is the command below.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.top, 4)
+            } else {
+                Group {
+                    RequestText(Asker.name(asker, request), style: .headline, lines: 2)
+                    RequestText(Asker.place(asker, request), style: .subheadline, lines: 2).foregroundStyle(.secondary)
+                    if !asker.why.isEmpty { RequestText(asker.says, style: .subheadline, lines: 2) }
+                }
+                // The command is what counts, and has to be on the screen too.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay {
+            RoundedRectangle(cornerRadius: 16).strokeBorder(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+        }
+        .contentShape(.rect(cornerRadius: 16))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension Asker {
+    /// Its names, or the program and terminal that the request itself names.
+    static func name(_ asker: Asker?, _ request: ApprovalRequest?) -> [Part] {
+        if let asker, !asker.name.isEmpty { return asker.name }
+        guard let request else { return [.app("Someone")] }
+        let program: Part = request.parent.isEmpty ? .app("A program") : .its(request.parent)
+        return request.terminal.isEmpty ? [program, .app(" without a terminal")] : [program, .app(" in "), .its(request.terminal)]
+    }
+
+    /// Two sessions can go by one name. Two panes cannot.
+    static func place(_ asker: Asker?, _ request: ApprovalRequest?) -> [Part] {
+        let pane = [asker?.pane, request?.pane].compactMap(\.self).first { !$0.isEmpty }
+        let folder = request.map { [Part.its($0.folder)] } ?? []
+        guard let pane else { return [.app("In ")] + folder }
+        return [.app("Pane "), .its(pane)] + (folder.isEmpty ? [] : [.app(" in ")] + folder)
+    }
+
+    var says: [Part] { [.app("Says: “"), .its(why), .app("”")] }
+
+    fileprivate var values: [(title: String, value: String)] {
+        [("Tool", tool), ("Session", session), ("Pane", pane), ("Title", title), ("Says", why)].filter { !$0.value.isEmpty }
     }
 }
 
@@ -318,10 +431,13 @@ private struct Fact: View {
 /// Text from the request. It breaks at any character, because iOS would put a
 /// hyphen in a long word, and it runs from left to right whatever its letters
 /// want, because Arabic or Hebrew ones would move the characters around them.
-private struct RequestText: View {
+struct RequestText: View {
     private let text: AttributedString
     private let spoken: String
     private let style: UIFont.TextStyle
+    private var isCode = true
+    /// Where the whole of it stands elsewhere.
+    private var lines: Int?
     /// Read so that the font below is made again when it changes.
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 300
@@ -336,8 +452,9 @@ private struct RequestText: View {
 
     /// A command. Each word has a ground of its own, and a space inside one is
     /// drawn, so that two words never look like one or one like two.
-    init(words: [String], emptyIs empty: String, style: UIFont.TextStyle) {
+    init(words: [String], emptyIs empty: String, style: UIFont.TextStyle, lines: Int? = nil) {
         self.style = style
+        self.lines = lines
         var whole = AttributedString()
         var parts: [String] = []
         for (index, word) in words.enumerated() {
@@ -352,11 +469,32 @@ private struct RequestText: View {
         spoken = parts.joined(separator: ", ")
     }
 
+    /// The app's words around those of a stranger.
+    init(_ parts: [Asker.Part], style: UIFont.TextStyle, lines: Int? = nil) {
+        self.style = style
+        self.lines = lines
+        isCode = false
+        text = parts.reduce(into: AttributedString()) { whole, part in
+            switch part {
+            case .app(let words): whole += AttributedString(words)
+            case .its(let words): whole += Self.draw(VisibleText(words), asWords: true)
+            }
+        }
+        spoken = parts.map { part in
+            switch part {
+            case .app(let words): words
+            case .its(let words): Self.speak(VisibleText(words))
+            }
+        }.joined()
+    }
+
     var body: some View {
-        let font = UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: style).pointSize, weight: .regular)
+        let font = isCode
+            ? UIFont.monospacedSystemFont(ofSize: UIFont.preferredFont(forTextStyle: style).pointSize, weight: .regular)
+            : UIFont.preferredFont(forTextStyle: style)
         Group {
-            if text.characters.count <= 600 {
-                line(text)
+            if lines != nil || text.characters.count <= 600 {
+                line(text).lineLimit(lines)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(Self.pieces(of: text, in: font, width: width).enumerated()), id: \.offset) { line($0.element) }
@@ -366,7 +504,6 @@ private struct RequestText: View {
             }
         }
         .font(Font(font))
-        .foregroundStyle(.primary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spoken))
         .accessibilityAddTraits(.isStaticText)
@@ -395,9 +532,12 @@ private struct RequestText: View {
         return pieces
     }
 
-    private static func draw(_ visible: VisibleText) -> AttributedString {
+    private static func draw(_ visible: VisibleText, asWords: Bool = false) -> AttributedString {
         visible.runs.reduce(into: AttributedString()) { whole, run in
             switch run {
+            // Words may break where words do, unless one is too long for that.
+            case .plain(let text) where asWords && visible.unusual.isEmpty && text.split(separator: " ").allSatisfy({ $0.count <= 20 }):
+                whole += AttributedString(text)
             case .plain(let text): whole += Self.plain(text, unusual: Set(visible.unusual))
             case .mark(let name): whole += Self.mark(name)
             }

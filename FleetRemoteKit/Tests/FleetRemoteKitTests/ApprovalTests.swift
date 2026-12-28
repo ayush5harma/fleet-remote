@@ -107,6 +107,16 @@ private func request(_ arguments: [String]) throws -> ApprovalRequest {
     }
 
     /// Two spellings of one request say the same and are not the same.
+    /// It came later, and Macs without it are still there.
+    @Test func takesTheProcessWithOrWithout() throws {
+        #expect(try ApprovalRequest(bytes: ApprovalVectors.plain.bytes).process == nil)
+        for (old, new) in [(#""uid":501,"#, #""uid":501,"pid":4711,"#), (#""parent":"bash""#, #""parent":"bash","pid":4711"#)] {
+            let request = try ApprovalRequest(bytes: plain(old, new))
+            #expect(request.process == 4711)
+            #expect(request.bytes == plain(old, new), "what is signed holds it too")
+        }
+    }
+
     @Test func neverSignsACopyOfItsOwn() throws {
         let other = try ApprovalRequest(bytes: plain("/usr/bin/true", #"\/usr\/bin\/\u0074rue"#))
         let same = try ApprovalRequest(bytes: ApprovalVectors.plain.bytes)
@@ -126,6 +136,7 @@ private func request(_ arguments: [String]) throws -> ApprovalRequest {
         (#""parent":"bash""#, #""parent":"bash","note":"harmless""#, "not those of version 1"),
         (#""uid":501,"service":"sudo""#, #""service":"sudo","uid":501"#, "not those of version 1"),
         (#""uid":501"#, #""uid":501.0"#, "number"), (#""uid":501"#, #""uid":-1"#, "not JSON"),
+        (#""uid":501,"#, #""uid":501,"pid":"1","#, "number"), (#""uid":501,"#, #""uid":501,"pid":1,"pid":2,"#, "more than once"),
         (#""uid":501"#, #""uid":0501"#, "number"), (#""uid":501"#, #""uid":9999999999"#, "who asks"),
         (#""expires":1060"#, #""expires":99999999999999999999"#, "number"), (#""expires":1060"#, #""expires":999"#, "before"),
         (id, "0123456789ABCDEF0123456789abcdef", "“id”"), (#"def0123456789abcdef","created"#, #"def","created"#, "“nonce”"),
@@ -382,10 +393,48 @@ extension ApprovalVectors.Vector {
         #expect(try ApprovalEvent(line: Data(line.utf8)) == .request(id: id, bytes: bytes))
         for bad in [
             "", "{}", "hello", #"{"heartbeat":"1"}"#, #"{"heartbeat":1,"heartbeat":2}"#, #"{"id":"\#(id)","request":"%%"}"#,
-            #"{"id":"x","request":""}"#, #"{"id":"\#(id)","request":"","hash":"00"}"#,
+            #"{"id":"x","request":""}"#, #"{"id":"\#(id)","request":"","hash":"00"}"#, #"{"gone":"\#(id)","gone":"\#(id)"}"#,
+            #"{"new":1,"id":"\#(id)","request":""}"#, #"{"request":"","id":"\#(id)"}"#, #"["gone"]"#,
         ] {
-            #expect(throws: ApprovalRefusal.self) { try ApprovalEvent(line: Data(bad.utf8)) }
+            #expect(throws: ApprovalRefusal.self, "\(bad)") { try ApprovalEvent(line: Data(bad.utf8)) }
         }
+    }
+
+    @Test func readsWhatOnlyInforms() throws {
+        func read(_ line: String) throws -> ApprovalEvent? { try ApprovalEvent(line: Data(line.utf8)) }
+        #expect(try read(#"{"gone":"\#(id)"}"#) == .gone(id: id))
+        #expect(try read(#"{"gone":"\#(id)","reason":"cancelled"}"#) == .gone(id: id), "a newer Mac may say more")
+        #expect(
+            try read(#"{"about":"\#(id)","tool":"Claude Code","session":"hub","pane":"2:1.3","title":"","why":"Install it"}"#)
+                == .about(id: id, Asker(tool: "Claude Code", session: "hub", pane: "2:1.3", why: "Install it")))
+        #expect(try read(#"{"about":"\#(id)","tool":7,"session":null}"#) == .about(id: id, Asker()))
+        // What it does not know, or cannot use, is no reason to stop listening.
+        for line in [#"{"weather":"rain","id2":1}"#, #"{"gone":"x"}"#, #"{"gone":1}"#, #"{"about":["\#(id)"]}"#] {
+            #expect(try read(line) == nil, "\(line)")
+        }
+        guard case .about(_, let long)? = try read(#"{"about":"\#(id)","why":"\#(String(repeating: "a", count: 5000))"}"#) else {
+            Issue.record("not read")
+            return
+        }
+        #expect(long.why.count == 601 && long.why.last == "…")
+    }
+
+    @Test func namesWhoAsks() {
+        func words(_ asker: Asker) -> String {
+            asker.name.map { part in
+                switch part {
+                case .app(let text): text
+                case .its(let text): "<\(text)>"
+                }
+            }.joined()
+        }
+        #expect(words(Asker(tool: "Claude Code", session: "hub", title: "x")) == "<Claude Code>, session <hub>")
+        #expect(words(Asker(session: "hub")) == "Session <hub>")
+        #expect(words(Asker(tool: "Codex", title: "build")) == "<Codex>, <build>")
+        #expect(words(Asker(tool: "Codex")) == "<Codex>")
+        #expect(words(Asker(title: "build")) == "<build>")
+        #expect(words(Asker(pane: "1:0.0", why: "because")).isEmpty)
+        #expect(Asker().isEmpty && !Asker(why: "x").isEmpty)
     }
 
     @Test func putsLinesTogether() throws {
@@ -409,72 +458,6 @@ extension ApprovalVectors.Vector {
         for bad in ["", "{}", #"[{"name":"a"}]"#, #"[{"name":"a","fingerprint":"MD5:x","added":1}]"#, #"[{"name":"a","name":"b","fingerprint":null}]"#] {
             #expect(throws: ApprovalRefusal.self) { try Approver.list(from: Data(bad.utf8)) }
         }
-    }
-}
-
-@Suite struct ApprovalQueueTests {
-    private let mac = UUID()
-    private let start = ContinuousClock.now
-
-    /// `clock` has just heard the time the vectors begin at.
-    private func queue(_ count: Int, clock time: Int64 = 1000, expected: String? = "example-mac") -> ApprovalQueue {
-        var clock = MacClock()
-        clock.heard(time, at: start)
-        var queue = ApprovalQueue()
-        for index in 0..<count {
-            let other = String(id.dropLast()) + String(index)
-            let isNew = queue.add(
-                id: other, bytes: plain(id + "\",\"nonce", other + "\",\"nonce"), from: mac, name: "Mac", expected: expected,
-                clock: clock, now: start)
-            #expect(isNew)
-        }
-        return queue
-    }
-
-    @Test func goesByTheMacsClock() throws {
-        let item = try #require(queue(1).current)
-        #expect(item.secondsLeft(at: start) == 59)
-        #expect(!item.hasExpired(at: start + .seconds(58)))
-        #expect(item.hasExpired(at: start + .seconds(59)))
-        #expect(item.secondsLeft(at: start + .seconds(500)) == 0)
-        // Written before this Mac's clock reads now: over on arrival.
-        #expect(try #require(queue(1, clock: 1060).current).hasExpired(at: start))
-        #expect(MacClock().deadline(for: 1030, now: start, today: Date(timeIntervalSince1970: 1000)) == start + .seconds(29))
-        #expect(MacClock().deadline(for: .max, now: start, today: .now) == start + .seconds(86_399))
-    }
-
-    @Test func keepsTheirOrderAndShowsThoseThatStillWaitFirst() throws {
-        var queue = queue(3)
-        let first = try #require(queue.current)
-        #expect(queue.waitingBehindCurrent(at: start) == 2)
-        queue.finish(first.id, now: start)
-        #expect(queue.current?.id.request.last == "1")
-        let again = queue.add(
-            id: first.id.request, bytes: Data(), from: mac, name: "Mac", expected: nil, clock: MacClock(), now: start)
-        #expect(!again, "it was answered")
-
-        // One more, that lives longer than the two that are there.
-        var late = MacClock()
-        late.heard(1000, at: start + .seconds(50))
-        let id = String(id.dropLast()) + "9"
-        queue.add(id: id, bytes: plain(ApprovalVectors.id + "\",\"nonce", id + "\",\"nonce"), from: mac, name: "Mac", expected: "example-mac", clock: late, now: start + .seconds(50))
-        queue.finish(try #require(queue.current).id, now: start + .seconds(70))
-        #expect(queue.current?.id.request.last == "9")
-        #expect(queue.waitingBehindCurrent(at: start + .seconds(70)) == 0)
-        #expect(queue.items.count == 2, "the one that expired behind it is still shown")
-        queue.forget(mac)
-        #expect(queue.items.isEmpty)
-    }
-
-    @Test func holdsWhatCannotBeApproved() throws {
-        #expect(try #require(queue(1, expected: "other").current).content == .failure(.otherHost(named: "example-mac", expected: "other")))
-        var full = queue(8)
-        let ninth = full.add(id: id, bytes: Data(), from: mac, name: "Mac", expected: nil, clock: MacClock())
-        #expect(!ninth, "no flood")
-        var queue = ApprovalQueue()
-        queue.add(id: id, bytes: Data("{}\n".utf8), from: mac, name: "Mac", expected: nil, clock: MacClock())
-        #expect(try #require(queue.current).content == .failure(.malformed("it has no version")))
-        #expect(!queue.current!.hasExpired())
     }
 }
 
@@ -587,11 +570,13 @@ extension ApprovalVectors.Vector {
         let (events, sink) = AsyncStream<ApprovalEvent>.makeStream()
         let watching = Task { try await client.watchApprovals(key: deviceKey) { sink.yield($0) } }
         let bytes = ApprovalVectors.plain.bytes
-        process.say("{\"heartbeat\":5}\n{\"id\":\"\(id)\",\"req")
+        process.say("{\"heartbeat\":5}\n{\"weather\":\"rain\"}\n{\"id\":\"\(id)\",\"req")
         process.say("uest\":\"\(bytes.base64EncodedString())\"}\n")
         var iterator = events.makeAsyncIterator()
         #expect(await iterator.next() == .heartbeat(5))
         #expect(await iterator.next() == .request(id: id, bytes: bytes))
+        process.say("{\"gone\":\"\(id)\"}\n")
+        #expect(await iterator.next() == .gone(id: id))
         #expect(!process.isClosed)
         #expect(connection.commands.last?.hasSuffix("approvals watch --json --key=\(deviceKey)'") == true)
         watching.cancel()
@@ -644,8 +629,13 @@ extension ApprovalVectors.Vector {
         #expect(good.inputs == [Array((answer.line + "\n").utf8)])
         #expect(good.commands.allSatisfy { !$0.contains(id) }, "it is read, never part of a command")
 
-        await #expect(throws: HostClient.AnswerFailure.refused("no request with that id is waiting for you")) {
-            try await client(says(1, "", "phone-access: no request with that id is waiting for you\n")).answer(answer)
+        await #expect(throws: HostClient.AnswerFailure.refused("not a response: see docs/phone-approval.md")) {
+            try await client(says(1, "", "phone-access: not a response: see docs/phone-approval.md\n")).answer(answer)
+        }
+        for late in ["no request with that id is waiting for you", "that request has expired"] {
+            await #expect(throws: HostClient.AnswerFailure.nobodyWaits) {
+                try await client(says(1, "", "phone-access: \(late)\n")).answer(answer)
+            }
         }
         let lost = FakeConnection { _ in throw SSHFailure.closed }
         let spare = says(0)

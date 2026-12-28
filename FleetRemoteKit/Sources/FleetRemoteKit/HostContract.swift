@@ -204,6 +204,12 @@ public enum HostContract {
         return shell("command -v phone-access >/dev/null 2>&1 || exit \(notFound); exec phone-access approvals watch --json\(option)")
     }
     static let answerApproval = shell("exec phone-access approvals respond")
+
+    /// What `respond` says of a request that ended before its answer came. There
+    /// is no status for it, and a Mac that does not say `gone` says only this.
+    static func meansNobodyWaits(_ errorText: String) -> Bool {
+        ["no request with that id is waiting for you", "that request has expired"].contains { errorText.contains($0) }
+    }
     static let listApprovers = shell("command -v phone-access >/dev/null 2>&1 || exit \(notFound); exec phone-access approver list --json")
 
     /// Why a watch ended by itself.

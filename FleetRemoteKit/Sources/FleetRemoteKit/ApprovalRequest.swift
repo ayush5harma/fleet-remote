@@ -68,6 +68,8 @@ public struct ApprovalRequest: Hashable, Sendable, Identifiable {
     public let isTruncated: Bool
     public let pane: String
     public let parent: String
+    /// `nil` from a Mac that does not send it yet.
+    public let process: Int64?
 
     /// Takes exactly what version 1 is: its fields, all of them, in their
     /// order. Anything else would mean that this app and the Mac do not agree
@@ -86,7 +88,9 @@ public struct ApprovalRequest: Hashable, Sendable, Identifiable {
         // First of all: another version may have other fields.
         guard let version = values["v"]?.integer else { throw .malformed("it has no version") }
         guard version == 1 else { throw .newerVersion(version) }
-        guard members.map(\.name) == Self.fields.filter({ $0 != "truncated" || values[$0] != nil }) else {
+        // `pid` came later. Where it stands among the others changes nothing in
+        // what they say.
+        guard members.map(\.name).filter({ $0 != "pid" }) == Self.fields.filter({ $0 != "truncated" || values[$0] != nil }) else {
             throw .malformed("its fields are not those of version 1")
         }
 
@@ -134,6 +138,7 @@ public struct ApprovalRequest: Hashable, Sendable, Identifiable {
         }
         (pane, parent) = (try text("pane"), try text("parent"))
         guard pane.isEmpty || pane.wholeMatch(of: /%[0-9]+/) != nil else { throw .malformed("its “pane” is not one") }
+        process = values["pid"] == nil ? nil : try number("pid")
         self.bytes = bytes
         let hidden = texts.reduce(0) { $0 + VisibleText($1).hiddenCount }
         guard hidden <= Self.mostHidden else { throw .tooMuchHidden(hidden) }

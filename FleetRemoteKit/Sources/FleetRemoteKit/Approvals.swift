@@ -6,26 +6,101 @@ public enum ApprovalEvent: Hashable, Sendable {
     case heartbeat(Int64)
     /// The bytes are the request exactly as it is on the Mac, not yet read.
     case request(id: String, bytes: Data)
+    /// Nothing waits for an answer to this one any more. It can only take a
+    /// request away.
+    case gone(id: String)
+    /// What the session behind a request calls itself. No signature covers it.
+    case about(id: String, Asker)
 
     /// The largest request in base64, and what stands around it.
     static let longestLine = ApprovalRequest.largest / 3 * 4 + 256
 
-    init(line: Data) throws(ApprovalRefusal) {
+    /// - Returns: `nil` for a kind of line that this version does not know,
+    ///   which a newer Mac may send for a newer app.
+    init?(line: Data) throws(ApprovalRefusal) {
         let document: StrictJSON.Value
         do throws(StrictJSON.Malformed) { document = try StrictJSON.parse(line) } catch { throw .malformed(error.reason) }
-        let members = document.members ?? []
-        switch members.map(\.name) {
-        case ["heartbeat"]:
-            guard let time = members[0].value.integer else { throw .malformed("the time is not a number") }
+        guard let members = document.members, let first = members.first else {
+            throw .malformed("it is neither a request nor a sign of life")
+        }
+        let names = members.map(\.name)
+        switch first.name {
+        case "heartbeat" where names.count == 1:
+            guard let time = first.value.integer else { throw .malformed("the time is not a number") }
             self = .heartbeat(time)
-        case ["id", "request"]:
-            guard let id = members[0].value.string, ApprovalRequest.isID(id) else { throw .malformed("its “id” is not one") }
+        case "id" where names == ["id", "request"]:
+            guard let id = first.value.string, ApprovalRequest.isID(id) else { throw .malformed("its “id” is not one") }
             guard let text = members[1].value.string, let bytes = Data(base64Encoded: text) else {
                 throw .malformed("it is not base64")
             }
             self = .request(id: id, bytes: bytes)
-        default: throw .malformed("it is neither a request nor a sign of life")
+        // Neither of these two decides anything, so what is odd about one is no
+        // reason to stop listening.
+        case "gone":
+            guard let id = first.value.string, ApprovalRequest.isID(id) else { return nil }
+            self = .gone(id: id)
+        case "about":
+            guard let id = first.value.string, ApprovalRequest.isID(id) else { return nil }
+            self = .about(id: id, Asker(members))
+        default:
+            // A request that this app misreads must not pass for a line that it
+            // need not know.
+            guard Set(names).isDisjoint(with: ["heartbeat", "id", "request"]) else {
+                throw .malformed("it is neither a request nor a sign of life")
+            }
+            return nil
         }
+    }
+}
+
+/// Who asks, by its own account: the names that the Mac found for the session,
+/// and what that session said the command is for. A help to find it, and no
+/// proof: any program of the same user could have written them.
+public struct Asker: Hashable, Sendable {
+    /// "Claude Code"
+    public let tool: String
+    public let session: String
+    /// Session, window and pane as tmux counts them, such as "2:1.3".
+    public let pane: String
+    public let title: String
+    /// The session's own words about the command.
+    public let why: String
+
+    public init(tool: String = "", session: String = "", pane: String = "", title: String = "", why: String = "") {
+        (self.tool, self.session, self.pane, self.title, self.why) = (tool, session, pane, title, why)
+    }
+
+    /// What is missing, or is no text, is empty.
+    init(_ members: [StrictJSON.Member]) {
+        func text(_ name: String) -> String {
+            let whole = members.first { $0.name == name }?.value.string ?? ""
+            // The Mac sends 200 bytes at most. Longer ones would only keep this
+            // app busy, and the cut shows.
+            let start = whole.unicodeScalars.prefix(Self.longest)
+            return start.endIndex == whole.unicodeScalars.endIndex ? whole : String(start) + "…"
+        }
+        self.init(tool: text("tool"), session: text("session"), pane: text("pane"), title: text("title"), why: text("why"))
+    }
+    static let longest = 600
+
+    public var isEmpty: Bool { self == Asker() }
+
+    /// The words for its name, those of the app apart from its own. Empty when
+    /// it has none.
+    public var name: [Part] {
+        switch (tool.isEmpty, session.isEmpty, title.isEmpty) {
+        case (false, false, _): [.its(tool), .app(", session "), .its(session)]
+        case (true, false, _): [.app("Session "), .its(session)]
+        case (false, true, false): [.its(tool), .app(", "), .its(title)]
+        case (false, true, true): [.its(tool)]
+        case (true, true, false): [.its(title)]
+        case (true, true, true): []
+        }
+    }
+
+    public enum Part: Hashable, Sendable {
+        case app(String)
+        case its(String)
     }
 }
 
@@ -84,83 +159,4 @@ public struct MacClock: Sendable {
         // A nonsense time must not overflow the clock.
         return at + .seconds(min(max(expires - time, 0), 86_400) - 1)
     }
-}
-
-/// The requests of every Mac, in the order they came.
-public struct ApprovalQueue: Sendable {
-    public struct Item: Hashable, Sendable, Identifiable {
-        public struct ID: Hashable, Sendable {
-            public let host: RemoteHost.ID
-            public let request: String
-        }
-
-        public let id: ID
-        public let hostName: String
-        /// The request, or why it is not one to approve.
-        public let content: Result<ApprovalRequest, ApprovalRefusal>
-        public let deadline: ContinuousClock.Instant
-
-        public func hasExpired(at now: ContinuousClock.Instant = .now) -> Bool { now >= deadline }
-
-        public func secondsLeft(at now: ContinuousClock.Instant = .now) -> Int {
-            max(Int((deadline - now).components.seconds), 0)
-        }
-    }
-
-    /// The module keeps four at most for one user. More than that is somebody
-    /// else talking.
-    static let mostPerHost = 8
-
-    public private(set) var items: [Item] = []
-    /// Answered ones stay on the Mac for a moment, and a watch that starts anew
-    /// brings them again.
-    private var answered: [Item.ID: ContinuousClock.Instant] = [:]
-
-    public init() {}
-
-    /// The one to show: it stays until it is dealt with, so that nothing
-    /// changes under a finger.
-    public var current: Item? { items.first }
-
-    public func waitingBehindCurrent(at now: ContinuousClock.Instant = .now) -> Int {
-        items.dropFirst().filter { !$0.hasExpired(at: now) }.count
-    }
-
-    /// - Returns: whether it is new.
-    @discardableResult
-    public mutating func add(
-        id: String, bytes: Data, from host: RemoteHost.ID, name: String, expected: String?, clock: MacClock,
-        now: ContinuousClock.Instant = .now
-    ) -> Bool {
-        let key = Item.ID(host: host, request: id)
-        answered = answered.filter { $0.value > now }
-        guard answered[key] == nil, !items.contains(where: { $0.id == key }),
-            items.filter({ $0.id.host == host }).count < Self.mostPerHost
-        else { return false }
-        var content: Result<ApprovalRequest, ApprovalRefusal>
-        // What cannot be read has no end of its own: as long as a sudo waits.
-        var deadline = now + .seconds(60)
-        do throws(ApprovalRefusal) {
-            let request = try ApprovalRequest(bytes: bytes)
-            content = .success(request)
-            deadline = clock.deadline(for: request.expires, now: now)
-            try request.check(announcedAs: id, from: expected)
-        } catch {
-            content = .failure(error)
-        }
-        items.append(Item(id: key, hostName: name, content: content, deadline: deadline))
-        return true
-    }
-
-    /// The user dealt with one, or has seen that it is over. Those still
-    /// waiting come before any that expired behind it.
-    public mutating func finish(_ id: Item.ID, now: ContinuousClock.Instant = .now) {
-        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        answered[id] = now + .seconds(180)
-        items.remove(at: index)
-        items = items.filter { !$0.hasExpired(at: now) } + items.filter { $0.hasExpired(at: now) }
-    }
-
-    /// The Mac is no longer listened to.
-    public mutating func forget(_ host: RemoteHost.ID) { items.removeAll { $0.id.host == host } }
 }
