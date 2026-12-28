@@ -57,8 +57,9 @@ final class WalkthroughTests: XCTestCase {
         pause(1)
         XCTAssertEqual(composer.value as? String ?? "", "")
         putsTheControlsAway(composer)
-        // The way to typing into the terminal is among the keys.
-        app.buttons["keys-toggle"].tap()
+        // The way to typing into the terminal is among the keys, or beside the
+        // message where the keyboard leaves no room for them: an iPad on its side.
+        if !app.buttons["input-mode"].exists { app.buttons["keys-toggle"].tap() }
         XCTAssertTrue(app.buttons["input-mode"].waitForExistence(timeout: 5))
         for round in 1...4 {
             app.buttons["input-mode"].tap()
