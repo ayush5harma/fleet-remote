@@ -8,7 +8,7 @@
   you compare it in a root shell and lists who else can approve. It covers `sudo`
   only.
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-28)
 
 A redesign of every screen. Pairing, keys, pinned host keys and the question
 before a paste work as before.
