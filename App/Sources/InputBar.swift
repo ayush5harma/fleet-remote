@@ -321,7 +321,7 @@ private struct ComposerField: UIViewRepresentable {
         field.smartDashesType = .no
         field.accessibilityLabel = "Message"
         field.accessibilityIdentifier = "composer"
-        controller.composer = field
+        controller.composers.add(field)
         return field
     }
 

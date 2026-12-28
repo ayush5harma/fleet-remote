@@ -22,7 +22,8 @@ before a paste work as before.
 - Taller keys, pane bar and send button, and lists that hold at accessibility
   text sizes.
 - iPad: the terminal is no longer empty after a narrow window was made wide
-  while a session was open.
+  while a session was open, and the Keyboard button still closes the keyboard
+  there.
 
 ## 0.2.0 (2026-12-28)
 

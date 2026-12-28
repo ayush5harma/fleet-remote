@@ -48,7 +48,10 @@ final class TerminalController {
     @ObservationIgnored private var settling: Task<Void, Never>?
     @ObservationIgnored private var input: AsyncStream<Input>.Continuation?
     @ObservationIgnored private var size = TerminalSize(columns: 80, rows: 24)
-    @ObservationIgnored weak var composer: UITextView?
+    /// Every message field made. A change between the narrow and the wide layout
+    /// makes several, so the composer is the one that is on screen.
+    @ObservationIgnored let composers = NSHashTable<UITextView>.weakObjects()
+    var composer: UITextView? { composers.allObjects.first { $0.window != nil } }
     /// What the user wants to see, for when the terminal attaches again.
     @ObservationIgnored private var wantsFullScreen: Bool
     /// Counts the questions about the window, so that a slow answer to an old
