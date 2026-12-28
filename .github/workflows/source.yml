@@ -1,0 +1,25 @@
+name: Source
+
+# apps.json has to offer the latest release. The weekly run finds a release that
+# nobody recorded.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare apps.json with the latest release
+        run: python3 scripts/source.py check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

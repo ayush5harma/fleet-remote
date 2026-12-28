@@ -24,7 +24,7 @@ is generated, so change `project.yml`, not the project.
 | --- | --- |
 | `FleetRemoteKit/` | Everything that is not a screen: pairing, the session list, host key pins, racing addresses, SSH. Builds and tests on macOS. |
 | `App/` | The SwiftUI app and its UI test. |
-| `scripts/` | Project generation, the unsigned IPA, the icon, and a throwaway SSH host for tests. |
+| `scripts/` | Project generation, the unsigned IPA, the source for updates, the icon, and a throwaway SSH host for tests. |
 
 What the app expects of a host is in `HostContract.swift`, and for approving `sudo`
 in `ApprovalRequest.swift` and `Approvals.swift`.
@@ -56,6 +56,16 @@ approvals` and `approver`, and the code of its PAM module, which writes the
 requests and judges the answers. All of it works on a scratch folder and as you.
 What it cannot show is a real `sudo`, so sudo's own options are only in the unit
 tests.
+
+## Release
+
+1. Set the version and a higher build number in `project.yml`, date the entry in
+   `CHANGELOG.md`, and merge.
+2. Run `scripts/build-ipa.sh` on that commit, and publish the `.ipa` with
+   `gh release create vX.Y.Z --target COMMIT build/Fleet-Remote-X.Y.Z.ipa`.
+3. Run `scripts/source.py record --notes "What changed."` and commit `apps.json`.
+   It reads the published file, and refuses one that is signed. Until then the
+   Source workflow fails, and so does its weekly run.
 
 ## Style
 

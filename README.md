@@ -102,6 +102,8 @@ There is no App Store version. There are two ways, and both sign the app with yo
 
 **Sideload the unsigned app.** Download the `.ipa` from the [latest release](https://github.com/ayush5harma/fleet-remote/releases/latest), or make it with `scripts/build-ipa.sh`. Open it in a sideloading tool such as AltStore or Sideloadly, which signs and installs it.
 
+To get updates as well, add this source to [Eider](https://github.com/ayush5harma/eider) or another tool that reads AltStore sources: `https://raw.githubusercontent.com/ayush5harma/fleet-remote/main/apps.json`
+
 The first time, iOS may ask you to turn on **Settings > Privacy & Security > Developer Mode**, and to trust your certificate under **Settings > General > VPN & Device Management**. An app signed with a free account stops opening after seven days; install it again to renew it.
 
 ## What was tested
