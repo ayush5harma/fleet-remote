@@ -130,8 +130,10 @@ extension View {
     /// The open pane's row, as a wash of the accent. The system's own fill is
     /// the accent itself, on which no state's colour reads, and these rows did
     /// not see backgroundProminence rise on it (iPadOS 27, cause not found).
+    /// No focus ring: it is square around a row background of one's own, and
+    /// the selection follows the keyboard, so the wash already says where it is.
     fileprivate func sidebarBackground(open: Bool) -> some View {
-        listRowBackground(
+        focusEffectDisabled().listRowBackground(
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(open ? Color.accentColor.opacity(0.18) : .clear))
     }
