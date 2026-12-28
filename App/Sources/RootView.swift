@@ -95,7 +95,9 @@ struct RootView: View {
                                 .toolbar { ToolbarItem(placement: .topBarTrailing) { ApprovalsButton(host: host) } }
                         }
                     case .pane:
-                        if let terminal = model.terminal { TerminalScreen(controller: terminal) }
+                        // The next waiting one takes this one's place in the
+                        // stack, and needs a screen of its own.
+                        if let terminal = model.terminal { TerminalScreen(controller: terminal).id(terminal.route) }
                     }
                 }
         }

@@ -4,6 +4,8 @@ import SwiftTerm
 import SwiftUI
 
 struct TerminalScreen: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var systemScheme
@@ -32,6 +34,17 @@ struct TerminalScreen: View {
             .navigationSubtitle(subtitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
+            // The system's back button takes no count, so with others waiting
+            // this screen has its own, and the edge swipe with it.
+            .navigationBarBackButtonHidden(othersWaiting > 0)
+            .gesture(EdgeSwipeBack(isOn: othersWaiting > 0) { dismiss() })
+            // The pill and the count are about every Mac. One that had a pane
+            // waiting stays asked, so neither offers what was answered at the
+            // desk; the rest are asked once, when this pane got its answer.
+            .task(id: waitingElsewhere) { await keepRefreshing(waitingElsewhere) }
+            .onChange(of: controller.shownPane?.state) { old, new in
+                if old == .needsYou, new != .needsYou { askTheOthersOnce() }
+            }
             // A low window has no room for a title over a keyboard. The row of
             // controls then puts the keyboard down, which brings the bar back.
             .toolbarVisibility(hidesTopBar ? .hidden : .automatic, for: .navigationBar)
@@ -135,6 +148,14 @@ struct TerminalScreen: View {
     /// keyboard is up that button puts it down.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        if othersWaiting > 0 {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Back", systemImage: "chevron.backward") { dismiss() }
+                    .badge(othersWaiting)
+                    .accessibilityValue("\(othersWaiting) waiting elsewhere")
+                    .accessibilityIdentifier("back-waiting")
+            }
+        }
         if keyboardIsUp {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Hide Keyboard", systemImage: "keyboard.chevron.compact.down") { controller.closeKeyboard() }
@@ -229,8 +250,39 @@ struct TerminalScreen: View {
         }
     }
 
-    private var subtitle: String {
-        [controller.host.host.name, controller.shownPane?.command ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    private var subtitle: Text {
+        let name = controller.host.host.name
+        // What an answer set going says so.
+        if controller.shownPane?.state == .working {
+            return Text("Working · \(name)").foregroundStyle(Color(.highlight))
+        }
+        return Text([name, controller.shownPane?.command ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+    }
+
+    /// Beside a sidebar the list shows who waits, and there is no way back.
+    private var othersWaiting: Int {
+        guard width == .compact else { return 0 }
+        return model.inbox.waiting(besides: .init(host: controller.host.id, pane: controller.pane)).count
+    }
+
+    /// The other Macs with a pane that waits.
+    private var waitingElsewhere: [RemoteHost.ID] {
+        guard width == .compact else { return [] }
+        return model.hosts.filter { $0.id != controller.host.id && !$0.waiting.isEmpty }.map(\.id)
+    }
+
+    private func keepRefreshing(_ ids: [RemoteHost.ID]) async {
+        let hosts = ids.compactMap(model.host)
+        await withTaskGroup(of: Void.self) { group in
+            for host in hosts { group.addTask { await host.keepRefreshing() } }
+        }
+    }
+
+    private func askTheOthersOnce() {
+        guard width == .compact else { return }
+        for host in model.hosts where host.id != controller.host.id && !host.isStopped {
+            Task { await host.refresh() }
+        }
     }
 
     private var questionTitle: String {
@@ -255,6 +307,28 @@ extension View {
             let top = proxy.frame(in: .global).minY
             return (top + crease.frame.minY)...(top + crease.frame.maxY)
         } action: { fold.wrappedValue = $0 }
+    }
+}
+
+/// The swipe in from the leading edge, which a hidden back button takes away.
+private struct EdgeSwipeBack: UIGestureRecognizerRepresentable {
+    /// Off while the system's own is there.
+    let isOn: Bool
+    let action: () -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
+        let recognizer = UIScreenEdgePanGestureRecognizer()
+        recognizer.edges = .left
+        recognizer.isEnabled = isOn
+        return recognizer
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
+        recognizer.isEnabled = isOn
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
+        if recognizer.state == .ended, recognizer.translation(in: recognizer.view).x > 80 { action() }
     }
 }
 

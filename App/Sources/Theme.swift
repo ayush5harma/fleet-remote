@@ -70,7 +70,7 @@ struct LastOutput: View {
         }
     }
 
-    private static func ago(_ seconds: TimeInterval, width: Duration.UnitsFormatStyle.UnitWidth) -> String {
+    static func ago(_ seconds: TimeInterval, width: Duration.UnitsFormatStyle.UnitWidth) -> String {
         Duration.seconds(Int(seconds)).formatted(
             .units(allowed: [.days, .hours, .minutes], width: width, maximumUnitCount: 1, fractionalPart: .hide(rounded: .down)))
     }

@@ -70,6 +70,9 @@ agent "▓▓▓▓░░ 4/6 Run the checks" working '\033[1mRun the checks\033
 agent "Approve the release plan?" needs-you '\033[1mRelease 2.4\033[0m\n\n  \033[32m[x]\033[0m Update the changelog\n  \033[32m[x]\033[0m Run the test suite: 214 passed\n  \033[33m[ ]\033[0m Tag and publish\n\n\033[33mApprove the plan before I tag the release?\033[0m\n\n  1. Yes\n  2. Yes, and publish\n  3. No, tell me what to change\n\n'
 release=$pane
 agent "Translate the strings" working '\033[1mTranslate the strings\033[0m\n\n  de  148 of 148\n  fr   61 of 148\n\n'
+# One more that waits, in a window of its own, for "Next".
+window=
+agent "Fix the flaky test" needs-you '\033[1mFlaky test\033[0m\n\n  Failed 2 of 50 runs\n\n\033[33mRetry it, or fix the race?\033[0m\n\n  1. Retry\n  2. Fix\n\n'
 tm select-window -t work:shell
 server=$(tm display-message -p '#{pid} with #{session_windows} windows')
 

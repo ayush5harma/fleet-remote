@@ -17,10 +17,15 @@ struct ControlsLayoutTests {
 
     @Test func aTallWindowStacksTheRows() {
         #expect(layout().rows == [[.panes], [.replies], [.message]])
-        #expect(layout(keysWanted: true).rows == [[.panes], [.replies], [.keys], [.message]])
-        // With nothing waiting the keys have a row of their own.
-        #expect(layout(needsYou: false).rows == [[.panes], [.keys], [.message]])
+        // The keys, asked for, take the panes' place.
+        #expect(layout(keysWanted: true).rows == [[.replies], [.keys], [.message]])
+        // They stay folded until then, whether or not something waits.
+        #expect(layout(needsYou: false).rows == [[.panes], [.message]])
+        #expect(layout(needsYou: false).offersKeys)
+        #expect(layout(needsYou: false, keysWanted: true).rows == [[.keys], [.message]])
         #expect(layout(composing: false).rows == [[.panes], [.replies], [.keys]])
+        #expect(layout().keysInTwoRows)
+        #expect(!layout(width: 750, height: 402).keysInTwoRows)
         #expect(!layout(keyboardIsUp: true).hidesTopBar)
         #expect(layout().widest == 620)
     }

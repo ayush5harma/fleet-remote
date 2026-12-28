@@ -49,6 +49,12 @@ public struct Inbox: Hashable, Sendable {
         quiet = items.filter { $0.pane.state == .done || $0.pane.state == .unknown }
     }
 
+    /// Who else waits, the one that has waited longest first: how long is told
+    /// by when its window last printed something.
+    public func waiting(besides shown: Item.ID) -> [Item] {
+        needsYou.filter { $0.id != shown }.reversed()
+    }
+
     /// The waiting panes in the order they were first seen in, the new ones last.
     /// A card with answers on it must not move under a finger because another
     /// session began to wait.

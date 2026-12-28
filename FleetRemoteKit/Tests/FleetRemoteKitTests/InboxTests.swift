@@ -47,6 +47,16 @@ struct InboxTests {
         #expect(answered.needsYou(keeping: order).map(\.pane.id) == ["%1"])
     }
 
+    @Test func theNextOneIsTheOneThatHasWaitedLongest() {
+        let inbox = inbox(
+            mini: [pane("%1", .needsYou, at: 50), pane("%2", .needsYou, at: 10)], air: [pane("%3", .needsYou, at: 30)])
+        #expect(inbox.waiting(besides: .init(host: mini, pane: "%1")).map(\.pane.id) == ["%2", "%3"])
+        // The one shown is never its own successor, and one that does not wait
+        // leaves all of them.
+        #expect(inbox.waiting(besides: .init(host: mini, pane: "%2")).map(\.pane.id) == ["%3", "%1"])
+        #expect(inbox.waiting(besides: .init(host: air, pane: "%9")).count == 3)
+    }
+
     @Test func aRowNamesThePlanStepApartFromTheTitle() {
         let plan = pane("%1", .working, title: "Build the release ▓▓▓▓░░ 4/6 Run the checks")
         #expect(plan.rowTitle == "Build the release")

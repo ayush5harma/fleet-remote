@@ -25,7 +25,18 @@ final class WalkthroughTests: XCTestCase {
         XCTAssertTrue(pane.label.contains("Needs you") || pane.value as? String == "Needs you")
         pause(1)
         save("sessions")
-        pane.tap()
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            // Back from the Mac's page, to the list of every Mac's sessions.
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+            let card = app.buttons["waiting-Approve the release plan?"]
+            XCTAssertTrue(card.waitForExistence(timeout: 10))
+            pause(1)
+            save("home")
+            card.tap()
+        } else {
+            save("home")
+            pane.tap()
+        }
 
         // The pane waits, so esc is among the quick replies and nowhere else.
         let escape = app.buttons["reply-esc"]
@@ -46,6 +57,9 @@ final class WalkthroughTests: XCTestCase {
         pause(1)
         XCTAssertEqual(composer.value as? String ?? "", "")
         putsTheControlsAway(composer)
+        // The way to typing into the terminal is among the keys.
+        app.buttons["keys-toggle"].tap()
+        XCTAssertTrue(app.buttons["input-mode"].waitForExistence(timeout: 5))
         for round in 1...4 {
             app.buttons["input-mode"].tap()
             XCTAssertTrue(composer.waitForNonExistence(timeout: 5))
@@ -83,6 +97,7 @@ final class WalkthroughTests: XCTestCase {
         save("again")
 
         try pasteAsksFirst()
+        offersTheNextOne()
         aLinkPosingAsASavedMacIsStopped()
         saveAppSwitcher()
     }
@@ -275,19 +290,20 @@ final class WalkthroughTests: XCTestCase {
         save(name)
         XCTAssertTrue(keyboardTakesRoom, "the keyboard is still up, \(name)")
         // What was written can be sent, and the title is not written over.
-        let mode = app.buttons["input-mode"]
-        XCTAssertTrue(app.buttons["composer-send"].isHittable && mode.isHittable, "Send is above the keyboard, \(name)")
+        XCTAssertTrue(app.buttons["composer-send"].isHittable, "Send is above the keyboard, \(name)")
         let bar = app.navigationBars.allElementsBoundByIndex.map(\.frame.maxY).max() ?? 0
         let highest = min(composer.frame.minY, app.buttons["reply-esc"].exists ? app.buttons["reply-esc"].frame.minY : .infinity)
         XCTAssertGreaterThanOrEqual(highest, bar - 4, "the controls stay under the title, \(name)")
-        // The keys instead of the field, all of them, and back.
+        // The keys out, the keys instead of the field, and back.
         let toggle = app.buttons["keys-toggle"]
-        if toggle.exists { toggle.tap() }
+        let mode = app.buttons["input-mode"]
+        if toggle.exists, !mode.exists { toggle.tap() }
         seen.append(try measure(into: "crowded"))
-        if toggle.exists { toggle.tap() }
+        XCTAssertTrue(mode.isHittable, "the other way of typing is above the keyboard, \(name)")
         mode.tap()
         seen.append(try measure(into: "crowded"))
         mode.tap()
+        if toggle.exists, app.buttons["key-Up"].exists { toggle.tap() }
         if UIDevice.current.userInterfaceIdiom == .phone {
             XCUIDevice.shared.orientation = .portrait
             pause(1)
@@ -320,8 +336,8 @@ final class WalkthroughTests: XCTestCase {
         save("window-\(Int(app.windows.firstMatch.frame.width))x\(Int(app.windows.firstMatch.frame.height))")
     }
 
-    /// Beside the quick replies the keys are one tap away, without a second
-    /// esc, and the choice is remembered.
+    /// The keys are one tap away, in place of the panes and without a second
+    /// esc, and go away again.
     private func foldsTheKeysWhileItNeedsYou() {
         let toggle = app.buttons["keys-toggle"]
         let up = app.buttons["key-Up"]
@@ -329,16 +345,30 @@ final class WalkthroughTests: XCTestCase {
         toggle.tap()
         XCTAssertTrue(up.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["key-Escape"].exists, "one esc")
+        XCTAssertFalse(app.buttons["pane-segment-3"].exists, "the keys take the panes' place")
         save("keys")
-        app.buttons["Next Pane"].tap()
-        XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["key-Escape"].exists, "esc is back among the keys")
-        app.buttons["Previous Pane"].tap()
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        XCTAssertTrue(up.exists, "still out")
         toggle.tap()
         XCTAssertTrue(up.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["pane-segment-3"].waitForExistence(timeout: 5))
         pause(1)
+    }
+
+    /// A pane that waits for nothing shows who does, and one tap goes there.
+    private func offersTheNextOne() {
+        // A phone's keyboard takes the strip's place.
+        if app.keyboards.firstMatch.exists { putsTheKeyboardDown() }
+        app.buttons["pane-segment-4"].tap()
+        let next = app.buttons["next-waiting"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        XCTAssertTrue(next.label.contains("Next: "), next.label)
+        if UIDevice.current.userInterfaceIdiom == .phone { XCTAssertTrue(app.buttons["back-waiting"].exists) }
+        save("next")
+        next.tap()
+        let terminal = app.descendants(matching: .any)["terminal"].firstMatch
+        XCTAssertTrue(terminal.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["reply-esc"].waitForExistence(timeout: 10), "the next one waits")
+        pause(1)
+        save("next-opened")
     }
 
     /// Reading puts the controls away, by a key that works with the menu
@@ -412,7 +442,8 @@ final class WalkthroughTests: XCTestCase {
 
     private func movesBetweenPanes() throws {
         let zoom = app.buttons["pane-zoom"]
-        let switcher = app.buttons["pane-switcher"]
+        let release = app.buttons["pane-segment-3"]
+        let other = app.buttons["pane-segment-4"]
         XCTAssertEqual(zoom.label, "Zoom Out to All Panes", "a pane opens full screen")
         zoom.tap()
         XCTAssertTrue(app.buttons["Zoom In to This Pane"].waitForExistence(timeout: 5))
@@ -420,19 +451,19 @@ final class WalkthroughTests: XCTestCase {
         save("all-panes")
         zoom.tap()
         XCTAssertTrue(app.buttons["Zoom Out to All Panes"].waitForExistence(timeout: 5))
-        let start = try XCTUnwrap(switcher.value as? String)
-        XCTAssertTrue(start.contains("Needs you"), "the state is spoken: \(start)")
-        app.buttons["Next Pane"].tap()
-        expect(switcher, toHaveValueOtherThan: start)
+        XCTAssertTrue(release.isSelected)
+        XCTAssertTrue(release.label.contains("Needs you"), "the state is spoken: \(release.label)")
+        other.tap()
+        waitUntilSelected(other)
         XCTAssertEqual(zoom.label, "Zoom Out to All Panes", "the next pane is full screen too")
-        app.buttons["Previous Pane"].tap()
-        let back = expectation(for: NSPredicate(format: "value == %@", start), evaluatedWith: switcher)
-        wait(for: [back], timeout: 5)
+        release.tap()
+        waitUntilSelected(release)
         pause(1)
     }
 
-    private func expect(_ element: XCUIElement, toHaveValueOtherThan old: String) {
-        wait(for: [expectation(for: NSPredicate(format: "value != %@", old), evaluatedWith: element)], timeout: 5)
+    private func waitUntilSelected(_ element: XCUIElement) {
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed)
     }
 
     /// scripts/ui-test.sh put two commands on the clipboard.
