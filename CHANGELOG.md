@@ -14,6 +14,8 @@
 - A request that was stopped at the Mac says so and loses its buttons.
 - Fixed: a Mac added by a link while another Mac's page was open stayed at
   Connecting until you went back.
+- Fixed: after a lost connection the list beside the terminal on iPad could say
+  "refused" for up to a minute more, while the terminal was back.
 
 Layout in every orientation, and on iPhone Duo:
 
