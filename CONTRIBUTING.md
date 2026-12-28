@@ -24,7 +24,7 @@ is generated, so change `project.yml`, not the project.
 | --- | --- |
 | `FleetRemoteKit/` | Everything that is not a screen: pairing, the session list, host key pins, racing addresses, SSH. Builds and tests on macOS. |
 | `App/` | The SwiftUI app and its UI test. |
-| `scripts/` | Project generation, the unsigned IPA, the icon, and a throwaway SSH host for tests. |
+| `scripts/` | Project generation, the unsigned IPA, the source for updates, the icon, and a throwaway SSH host for tests. |
 
 What the app expects of a host is in `HostContract.swift` and nowhere else.
 
@@ -42,6 +42,16 @@ sshd, `~/.ssh` or your tmux sessions. If sshd cannot start, those tests print
 
 The UI test adds that host in the app by hand, attaches, types, loses the
 connection and gets it back, then checks in tmux that the typing arrived.
+
+## Release
+
+1. Set the version and a higher build number in `project.yml`, date the entry in
+   `CHANGELOG.md`, and merge.
+2. Run `scripts/build-ipa.sh` on that commit, and publish the `.ipa` with
+   `gh release create vX.Y.Z --target COMMIT build/Fleet-Remote-X.Y.Z.ipa`.
+3. Run `scripts/source.py record --notes "What changed."` and commit `apps.json`.
+   It reads the published file, and refuses one that is signed. Until then the
+   Source workflow fails, and so does its weekly run.
 
 ## Style
 
