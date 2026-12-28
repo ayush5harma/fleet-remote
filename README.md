@@ -10,9 +10,9 @@ It is made for coding agents (Claude Code, Codex and others) that run in tmux wh
 
 This is early software: one real iPhone, one real Mac, over Tailscale. See [what was tested](#what-was-tested).
 
-| Sessions | Terminal | Connection lost |
-| --- | --- | --- |
-| <img src="docs/screenshots/iphone-sessions.png" width="240" alt="A list of sessions; the one that needs you is first"> | <img src="docs/screenshots/iphone-typing.png" width="240" alt="A terminal attached to a tmux pane, with a row of extra keys above the keyboard"> | <img src="docs/screenshots/iphone-reconnecting.png" width="240" alt="The same terminal after the connection dropped, with a notice that says so"> |
+| Sessions | One pane | All panes | A message |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/iphone-sessions.png" width="190" alt="A list of sessions; the one that needs you is first"> | <img src="docs/screenshots/iphone-pane.png" width="190" alt="One pane filling the screen, with a bar to move between panes above it and one-tap answers below"> | <img src="docs/screenshots/iphone-all-panes.png" width="190" alt="The same window zoomed out to its four panes"> | <img src="docs/screenshots/iphone-message.png" width="190" alt="A message being written in a text field above the keyboard"> |
 
 ## What it does
 
