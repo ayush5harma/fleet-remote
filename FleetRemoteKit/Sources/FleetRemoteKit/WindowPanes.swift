@@ -52,9 +52,15 @@ extension SessionListing {
     /// out the screen before the host has answered.
     public func window(around id: RemotePane.ID, zoomed: Bool) -> WindowPanes? {
         guard let pane = panes.first(where: { $0.id == id }) else { return nil }
-        let together = panes.filter { $0.sessionName == pane.sessionName && $0.windowIndex == pane.windowIndex }
+        var ids: [RemotePane.ID] = []
+        for other in panes where other.sessionName == pane.sessionName && other.windowIndex == pane.windowIndex {
+            ids.append(other.id)
+        }
         // By number: %9 comes before %10.
-        let ids = together.map(\.id).sorted { a, b in a.count == b.count ? a < b : a.count < b.count }
+        ids.sort { (a: String, b: String) -> Bool in
+            if a.count != b.count { return a.count < b.count }
+            return a < b
+        }
         return WindowPanes(panes: ids, active: id, isZoomed: zoomed && ids.count > 1)
     }
 }
