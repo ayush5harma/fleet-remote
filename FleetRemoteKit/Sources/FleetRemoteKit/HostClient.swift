@@ -200,7 +200,7 @@ public actor HostClient {
         do {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 defer { group.cancelAll() }
-                let lastWord = Mutex(ContinuousClock.now)
+                let lastWord = LastWord()
                 group.addTask {
                     var lines = LineReader(longest: ApprovalEvent.longestLine)
                     for try await bytes in watch.output {
@@ -209,7 +209,7 @@ public actor HostClient {
                             do throws(ApprovalRefusal) { event = try ApprovalEvent(line: line) } catch {
                                 throw WatchFailure.unreadable(error.localizedDescription)
                             }
-                            lastWord.withLock { $0 = .now }
+                            lastWord.heard()
                             await receive(event)
                             // A Mac says a handful of things a minute. One that
                             // never stops must not keep this device busy.
@@ -222,7 +222,7 @@ public actor HostClient {
                 // The connection of a phone that lost its network looks open for
                 // a long time, and the Mac is asking nobody meanwhile.
                 group.addTask {
-                    while lastWord.withLock({ .now - $0 }) < silence { try await Task.sleep(for: .seconds(1)) }
+                    while lastWord.age < silence { try await Task.sleep(for: .seconds(1)) }
                     throw SSHFailure.timedOut
                 }
                 try await group.next()
@@ -327,6 +327,16 @@ public actor HostClient {
         if let current, (current.connection as AnyObject) === (link.connection as AnyObject) { self.current = nil }
         await link.connection.close()
     }
+}
+
+/// When a host last said something. A class, because the compiler of Xcode 26
+/// lets no two tasks share a `Mutex` by itself.
+private final class LastWord: Sendable {
+    private let time = Mutex(ContinuousClock.now)
+
+    func heard() { time.withLock { $0 = .now } }
+
+    var age: Duration { time.withLock { .now - $0 } }
 }
 
 /// Cuts a stream of bytes into lines.
