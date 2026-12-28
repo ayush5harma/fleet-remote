@@ -30,6 +30,11 @@ guaranteed response time.
 - **Pasting.** Text with a line break is sent only after a question that shows
   the number of lines and the first one, because the lines can run as they
   arrive.
+- **Messages.** What you write in the message field goes to the pane it was
+  written for. Control characters are removed, so it can type but not press
+  keys. On the host it passes through a tmux buffer that is deleted at once, and
+  it is never part of a command line, where other users could see it. A message
+  you have not sent is kept in memory only.
 - **The app switcher.** iOS keeps a picture of the app when it leaves the screen.
   The terminal is covered first, unless you turn that off in Terminal Options.
   Lists of Macs and sessions, with their names and titles, are not covered.

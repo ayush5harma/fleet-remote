@@ -86,11 +86,13 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 - attaching to a session
 - with 0.2.0, in a window of four shells: opening a pane full screen, all the pane controls, messages of one and two lines, the quick replies, the extra keys, and the Mac's layout coming back after going back, leaving the app and killing it
 
-**Only in the simulator:** the iPad layout, and attaching again after the network drops.
+**On a real iPad**, the same day: installing 0.2.0, its key, pairing with a link, and the empty screens in both orientations. It was not on the private network, so no session was opened from it.
+
+**Only in the simulator:** sessions and panes on an iPad, in both orientations, and attaching again after the network drops.
 
 **Only in automated tests:** a changed host key, and a host without `phone-access`.
 
-**Not at all:** a real iPad, NetBird from device to device, dictation, a hardware keyboard, and a Linux host. Messages were sent to shells, not yet to a running Claude Code.
+**Not at all:** a narrow iPad window, NetBird from device to device, dictation, a hardware keyboard, and a Linux host. Messages were sent to shells, not yet to a running Claude Code.
 
 ## More
 
