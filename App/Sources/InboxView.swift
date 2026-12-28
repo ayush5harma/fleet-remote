@@ -127,7 +127,8 @@ struct InboxView: View {
         var parts: [String] = []
         if !inbox.needsYou.isEmpty { parts.append("\(inbox.needsYou.count) \(inbox.needsYou.count == 1 ? "needs" : "need") you") }
         if !inbox.working.isEmpty { parts.append("\(inbox.working.count) working") }
-        parts.append(model.hosts.count == 1 ? "1 Mac" : "\(model.hosts.count) Macs")
+        // Beside a terminal the scrolled bar cut it off; the Macs are listed below.
+        if !inSidebar { parts.append(model.hosts.count == 1 ? "1 Mac" : "\(model.hosts.count) Macs") }
         return parts.joined(separator: " · ")
     }
 }
