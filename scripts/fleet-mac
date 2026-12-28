@@ -80,6 +80,15 @@ catch wait result
 exit [lindex $result 3]
 """)
 
+    # A Claude Code session as fleet's watch looks for one: a process of that
+    # name, and the file that it keeps about itself.
+    os.makedirs(DIR + "/home/.claude/sessions")
+    write(DIR + "/session.sh", """start="$(TZ=UTC0 LC_ALL=C /bin/ps -o lstart= -p $$)"
+printf '{"pid":%s,"sessionId":"s","name":"%s","procStart":"%s"}' $$ "$1" "$start" >"{d}/home/.claude/sessions/$$.json"
+shift
+(exec -a sudo "{s}" "$@")
+""".replace("{d}", DIR).replace("{s}", SUDO))
+
     # The sessions stay the stand-in's: the real ones are the live tmux server's.
     os.rename(DIR + "/bin/phone-access", DIR + "/bin/stand-in")
     write(DIR + "/bin/phone-access", """#!/bin/sh
@@ -128,8 +137,9 @@ def watcher():
     return [int(pid) for pid in found]
 
 
-def ask(words=(), environment=None, seconds=60, change=None):
+def ask(words=(), environment=None, seconds=60, change=None, session=None):
     """A sudo that waits. Its command line is the helper's own: `sudo ask ...`.
+    With `session` it is started by a Claude Code session of that name.
 
     With `change`, [old, new], the request's file is rewritten before the watch
     sees it, as a program of the same user could do. HARNESS_SIGNALS makes the
@@ -139,9 +149,10 @@ def ask(words=(), environment=None, seconds=60, change=None):
     held = watcher() if change else []
     for pid in held:
         os.kill(pid, signal.SIGSTOP)
+    line = ["ask", STATE, str(seconds), str(os.getuid())] + [word.encode("utf-8", "surrogateescape") for word in words]
     process = subprocess.Popen(
-        ["sudo", "ask", STATE, str(seconds), str(os.getuid())] + [word.encode("utf-8", "surrogateescape") for word in words],
-        executable=SUDO, env={"HARNESS_SIGNALS": "sudo", **({"PATH": "/usr/bin:/bin", "TMUX_PANE": "%3"} if environment is None else environment)},
+        ["claude", DIR + "/session.sh", session] + line if session else ["sudo"] + line,
+        executable="/bin/bash" if session else SUDO, env={"HARNESS_SIGNALS": "sudo", **({"PATH": "/usr/bin:/bin", "TMUX_PANE": "%3"} if environment is None else environment)},
         cwd=DIR + "/home", stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     limit = time.time() + 10
     while not waiting() - before and process.poll() is None and time.time() < limit:

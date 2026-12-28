@@ -156,9 +156,14 @@ final class StackedApprovalTests: StandInTestCase {
 
     // MARK: Gone
 
-    private func isCalm(about mac: ScratchMac) {
+    private func isCalm(about mac: ScratchMac, sentAnApproval: Bool = false) {
         XCTAssertTrue(withdrawn.waitForExistence(timeout: 5))
-        XCTAssertEqual(withdrawn.label, "This request is no longer waiting on \(mac.name). Nothing was approved from this \(device).")
+        XCTAssertEqual(
+            withdrawn.label,
+            "This request is no longer waiting on \(mac.name). "
+                + (sentAnApproval
+                    ? "\(mac.name) says that it did not take the approval from this \(device)."
+                    : "Nothing was approved from this \(device)."))
         XCTAssertFalse(approveButton.exists || denyButton.exists || problem.exists)
         XCTAssertFalse(app.descendants(matching: .any)["approval-time"].exists, "no countdown")
     }
@@ -237,14 +242,21 @@ final class StackedApprovalTests: StandInTestCase {
         goAway()
         app.activate()
         waitFor("it listens again") { self.mac.isListening }
-        let request = try ask(["sudo", "/usr/bin/true"], lasting: 100)
-        XCTAssertTrue(approveButton.waitForExistence(timeout: 5))
-        try cancel(request)
-        readToTheEnd()
-        approveButton.tap()
-        look(matches: true) { self.withdrawn.exists }
-        isCalm(about: mac)
-        close()
+        for approves in [true, false] {
+            let request = try ask(["sudo", "/usr/bin/true"], lasting: 100)
+            XCTAssertTrue(approveButton.waitForExistence(timeout: 5))
+            try cancel(request)
+            if approves {
+                readToTheEnd()
+                approveButton.tap()
+                look(matches: true) { self.withdrawn.exists }
+            } else {
+                denyButton.waitAndTap()
+            }
+            isCalm(about: mac, sentAnApproval: approves)
+            close()
+            XCTAssertTrue(withdrawn.waitForNonExistence(timeout: 5))
+        }
         XCTAssertTrue(app.buttons["Close"].firstMatch.waitForNonExistence(timeout: 5))
         try FileManager.default.removeItem(at: old)
     }
@@ -263,27 +275,30 @@ final class StackedApprovalTests: StandInTestCase {
             XCTAssertGreaterThan(pid, 1)
             XCTAssertEqual(kill(pid, signal), 0)
         }
-        func measure(_ what: String, atMost limit: Int) {
+        /// From the moment something changes until both Macs have a watch that is
+        /// not the one from before.
+        func measure(_ what: String, atMost limit: Int, after change: () throws -> Void) rethrows {
+            let old = mac.connection
             let start = Date.now
-            waitFor("it listens again: \(what)", seconds: limit) { self.mac.isListening && self.second.isListening }
+            try change()
+            waitFor("it listens again: \(what)", seconds: limit) {
+                self.mac.isListening && self.second.isListening && (self.mac.connection != old || old == nil)
+            }
             print("LISTENING AGAIN after \(String(format: "%.1f", Date.now.timeIntervalSince(start))) s: \(what)")
         }
 
         goAway()
-        app.activate()
-        measure("back in front, the connection lives", atMost: 15)
+        measure("back in front, the connection lives", atMost: 15) { app.activate() }
 
         var connection = mac.connection
         goAway()
         try signal(connection, SIGKILL)
-        app.activate()
-        measure("back in front, the connection was closed", atMost: 20)
+        measure("back in front, the connection was closed", atMost: 20) { app.activate() }
 
         connection = mac.connection
         goAway()
         try signal(connection, SIGSTOP)
-        app.activate()
-        measure("back in front, the connection is dead and nobody said so", atMost: 25)
+        measure("back in front, the connection is dead and nobody said so", atMost: 25) { app.activate() }
         try signal(connection, SIGKILL)
 
         // Off the network first: the Mac still keeps the place for the old watch
@@ -294,24 +309,18 @@ final class StackedApprovalTests: StandInTestCase {
         pause(3)
         app.activate()
         pause(20)
-        try signal(connection, SIGKILL)
-        measure("the Mac let go of the old connection", atMost: 20)
+        XCTAssertEqual(mac.connection, connection, "the place is taken")
+        try measure("the Mac let go of the old connection", atMost: 20) { try signal(connection, SIGKILL) }
 
         app.terminate()
         waitFor("the Macs notice") { !self.mac.isListening && !self.second.isListening }
-        app.launch()
-        measure("closed and opened again", atMost: 25)
+        measure("closed and opened again", atMost: 25) { app.launch() }
 
         let listener = try pid_t(String(contentsOf: mac.folder.appending(path: "sshd.pid"), encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
-        connection = mac.connection
         try signal(listener, SIGSTOP)
-        try signal(connection, SIGKILL)
-        waitFor("the watch ends") { !self.mac.isListening || self.mac.connection == connection }
-        // The stand-in's watch could not take its mark away with it.
-        try? FileManager.default.removeItem(at: mac.approve.appending(path: "listening"))
+        try signal(mac.connection, SIGKILL)
         pause(45)
-        try signal(listener, SIGCONT)
-        measure("the Mac is back after 45 s", atMost: 25)
+        try measure("the Mac is back after 45 s", atMost: 25) { try signal(listener, SIGCONT) }
 
         let shield = app.buttons["approvals-example-mac"].firstMatch
         if !shield.waitForExistence(timeout: 3) { app.buttons["host-example-mac"].firstMatch.waitAndTap() }

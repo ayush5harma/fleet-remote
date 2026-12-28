@@ -123,6 +123,25 @@ import Testing
         #expect(isNew && full.items.count == 2 && full.current?.id == key(0))
     }
 
+    /// Each frees its place as it goes, and would come up without end.
+    @Test func takesNoFloodOfOnesThatComeAndGo() {
+        var queue = queue(1)
+        var taken = 0
+        func id(_ number: Int) -> String { String(format: "%032x", number + 1) }
+        for number in 0..<100 {
+            let isNew = queue.add(id: id(number), bytes: Data(), from: mac, name: "Mac", expected: nil, clock: MacClock(), now: start)
+            if isNew { taken += 1 }
+            _ = queue.withdraw(.init(host: mac, request: id(number)), now: start)
+        }
+        #expect(taken == 19 && queue.items.count == 1)
+        let again = queue.add(id: id(0), bytes: Data(), from: mac, name: "Mac", expected: nil, clock: MacClock(), now: start)
+        #expect(again, "a new watch brings it once more")
+        let elsewhere = add(1, to: &queue, from: other)
+        #expect(elsewhere, "another Mac has its own")
+        let later = queue.add(id: id(50), bytes: Data(), from: mac, name: "Mac", expected: nil, clock: MacClock(), now: start + .seconds(60))
+        #expect(later)
+    }
+
     @Test func forgetsOneMacAlone() {
         var queue = queue(2)
         add(3, to: &queue, from: other, for: 86_000)
@@ -164,7 +183,7 @@ import Testing
         queue.set(.asking, for: key(0))
         let asked = queue.withdraw(key(0))
         #expect(asked)
-        #expect(queue.step(of: key(0)) == .withdrawn && !queue.mayBeApproved(key(0)))
+        #expect(queue.step(of: key(0)) == .withdrawn && queue.outcome(of: key(0)) == .noneSent)
     }
 
     /// The Mac also says it of a request that this very answer ended.
@@ -175,7 +194,7 @@ import Testing
         if approves { queue.approvalLeft(key(0)) }
         var asked = queue.withdraw(key(0))
         #expect(!asked && queue.step(of: key(0)) == .sending)
-        #expect(queue.mayBeApproved(key(0)) == approves)
+        #expect(queue.outcome(of: key(0)) == (approves ? .unconfirmed : .noneSent))
 
         var sent = queue
         sent.set(.sent(approved: approves), for: key(0))
@@ -189,9 +208,9 @@ import Testing
         #expect(!asked && unsure.step(of: key(0)) == .failed("not confirmed", final: true))
 
         // It never left, and nobody is there to send it to again.
-        queue.approvalFailed(key(0))
+        if approves { queue.approvalFailed(key(0), refusedByMac: false) }
         queue.set(.failed("no connection", final: false), for: key(0))
-        #expect(queue.step(of: key(0)) == .withdrawn && !queue.mayBeApproved(key(0)))
+        #expect(queue.step(of: key(0)) == .withdrawn && queue.outcome(of: key(0)) == .noneSent)
     }
 
     /// The connection broke while an approval was on its way, and the next watch
@@ -203,9 +222,17 @@ import Testing
         let isBack = add(0, to: &queue)
         #expect(isBack && queue.step(of: key(0)) == .deciding)
         queue.approvalLeft(key(0))
-        queue.approvalFailed(key(0))
+        queue.approvalFailed(key(0), refusedByMac: true)
         _ = queue.withdraw(key(0))
-        #expect(queue.step(of: key(0)) == .withdrawn && queue.mayBeApproved(key(0)), "the first one may have counted")
+        #expect(queue.step(of: key(0)) == .withdrawn && queue.outcome(of: key(0)) == .unconfirmed, "the first one may have counted")
+    }
+
+    /// It left this device, so "nothing was approved" is not this app's to say.
+    @Test func tellsARefusalFromNothingSent() {
+        var queue = queue(1)
+        queue.approvalLeft(key(0))
+        queue.approvalFailed(key(0), refusedByMac: true)
+        #expect(queue.outcome(of: key(0)) == .refused)
     }
 
     // MARK: Who asks
@@ -233,6 +260,9 @@ import Testing
         queue.add(Asker(tool: "mine"), about: key(0))
         for number in 0..<500 { queue.add(Asker(tool: "\(number)"), about: .init(host: mac, request: "\(number)")) }
         #expect(queue.asker(of: key(0))?.tool == "mine")
+        queue.add(Asker(tool: "theirs"), about: key(0, on: other))
+        for number in 0..<500 { queue.add(Asker(tool: "\(number)"), about: .init(host: mac, request: "\(number)")) }
+        #expect(queue.asker(of: key(0, on: other))?.tool == "theirs", "one Mac says nothing about another's")
         #expect((0..<500).count { queue.asker(of: .init(host: mac, request: "\($0)")) != nil } < 32)
     }
 }

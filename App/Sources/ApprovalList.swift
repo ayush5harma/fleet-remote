@@ -39,7 +39,10 @@ struct ApprovalList: View {
         .interactiveDismissDisabled()
         .presentationDetents([.large])
         .onChange(of: center.queue.items, initial: true) { _, items in
-            rows += items.filter { new in !rows.contains { $0.id == new.id } }
+            let new = items.filter { new in !rows.contains { $0.id == new.id } }
+            // Kept for the finger's sake, but not without end.
+            if rows.count + new.count > 40 { rows.removeAll { row in !items.contains { $0.id == row.id } } }
+            rows += new
         }
     }
 }
@@ -51,9 +54,12 @@ private struct Row: View {
     let isWaiting: Bool
 
     private var request: ApprovalRequest? { try? item.content.get() }
+    private var folder: [Asker.Part] { request.map { [.app(" in "), .its($0.folder)] } ?? [] }
+    private var pane: String? { [asker?.pane, request?.pane].compactMap(\.self).first { !$0.isEmpty } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if asker != nil { Text("By its own account").font(.caption).foregroundStyle(.secondary) }
             let top = typeSize.isAccessibilitySize
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
                 : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
@@ -76,8 +82,10 @@ private struct Row: View {
                 Text("A request that cannot be approved here").font(.body)
             }
             Group {
+                // What the request says itself, and then what its session does.
+                RequestText([.app("On \(item.hostName)")] + folder, style: .footnote, lines: 2)
+                if let pane { RequestText([.app("Pane "), .its(pane)], style: .footnote, lines: 1) }
                 if let asker, !asker.why.isEmpty { RequestText(asker.says, style: .footnote, lines: 2) }
-                RequestText([.app("On \(item.hostName). ")] + Asker.place(asker, request), style: .footnote, lines: 2)
             }
             .foregroundStyle(.secondary)
         }

@@ -40,10 +40,13 @@ public struct ApprovalQueue: Sendable {
     /// As many as the module lets wait for one user. More than that is somebody
     /// else talking.
     static let mostPerHost = 8
+    /// One that comes and goes frees its place at once. No person asks this
+    /// often, and each one interrupts.
+    static let mostPerMinute = 20
     /// One that cannot be read does not say when it ends: as long as the module
     /// waits at most.
     static let longestWait = Duration.seconds(120)
-    /// What was said about requests that did not come.
+    /// What one Mac says about requests that did not come.
     private static let mostAskers = 32
 
     /// The soonest to end first.
@@ -58,6 +61,10 @@ public struct ApprovalQueue: Sendable {
     /// How many approvals of each left this device without the Mac refusing
     /// them. Kept when a request goes, because it can come again.
     private var approvalsSent: [Item.ID: Int] = [:]
+    /// The Mac says that it did not take an approval of these.
+    private var approvalsRefused: Set<Item.ID> = []
+    /// When each came first.
+    private var arrivals: [Item.ID: ContinuousClock.Instant] = [:]
 
     public init() {}
 
@@ -91,9 +98,13 @@ public struct ApprovalQueue: Sendable {
         answered = answered.filter { $0.value > now }
         // Nobody reads these, and they take the places of others.
         for item in items where item.id != openID && item.hasExpired(at: now) { drop(item.id) }
+        arrivals = arrivals.filter { now < $0.value + .seconds(60) }
         guard answered[key] == nil, !items.contains(where: { $0.id == key }),
-            items.filter({ $0.id.host == host }).count < Self.mostPerHost
+            items.filter({ $0.id.host == host }).count < Self.mostPerHost,
+            // One that a new watch brings again is none more.
+            arrivals[key] != nil || arrivals.keys.filter({ $0.host == host }).count < Self.mostPerMinute
         else { return false }
+        if arrivals[key] == nil { arrivals[key] = now }
         var content: Result<ApprovalRequest, ApprovalRefusal>
         var deadline = now + Self.longestWait
         do throws(ApprovalRefusal) {
@@ -114,7 +125,9 @@ public struct ApprovalQueue: Sendable {
     /// that changes while the user reads would be of no help.
     public mutating func add(_ asker: Asker, about id: Item.ID) {
         guard !asker.isEmpty, askers[id] == nil else { return }
-        if askers.count >= Self.mostAskers { askers = askers.filter { key, _ in items.contains { $0.id == key } } }
+        if askers.keys.filter({ $0.host == id.host }).count >= Self.mostAskers {
+            askers = askers.filter { key, _ in key.host != id.host || items.contains { $0.id == key } }
+        }
         askers[id] = asker
     }
 
@@ -183,12 +196,25 @@ public struct ApprovalQueue: Sendable {
         }
     }
 
-    /// Whether this device sent an approval that may have counted.
-    public func mayBeApproved(_ id: Item.ID) -> Bool { approvalsSent[id, default: 0] > 0 }
+    /// What became of this device's approvals of one request.
+    public enum Outcome: Hashable, Sendable {
+        case noneSent
+        /// By the Mac's word, which a program there can fake.
+        case refused
+        /// One may have counted.
+        case unconfirmed
+    }
+
+    public func outcome(of id: Item.ID) -> Outcome {
+        approvalsSent[id, default: 0] > 0 ? .unconfirmed : approvalsRefused.contains(id) ? .refused : .noneSent
+    }
 
     public mutating func approvalLeft(_ id: Item.ID) { approvalsSent[id, default: 0] += 1 }
 
-    /// The one that just left did not arrive, or was not taken. An earlier one
-    /// may still have been.
-    public mutating func approvalFailed(_ id: Item.ID) { approvalsSent[id, default: 1] -= 1 }
+    /// The one that just left did not arrive, or the Mac says that it did not
+    /// take it. An earlier one may still have counted.
+    public mutating func approvalFailed(_ id: Item.ID, refusedByMac: Bool) {
+        approvalsSent[id, default: 1] -= 1
+        if refusedByMac { approvalsRefused.insert(id) }
+    }
 }

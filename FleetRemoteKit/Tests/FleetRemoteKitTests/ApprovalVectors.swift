@@ -26,4 +26,8 @@ enum ApprovalVectors {
     static let truncated = Vector(
         request: #"{"v":1,"id":"0123456789abcdef0123456789abcdef","nonce":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","created":1000,"expires":1060,"host":"example-mac","user":"dev","uid":501,"service":"sudo","tty":"","cwd":"/srv/project","argv":["sudo","echo","1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","25","26","27","28","29","30","31","32","33","34","35","36","37","38","39","40","41","42","43","44","45","46","47","48","49","50","51","52","53","54","55","56","57","58","59","60","61","62"],"env":{"PATH":"/usr/bin"},"truncated":true,"pane":"","parent":"bash"}"#,
         hash: "4ba78f60152d1701dee9a50743249494a3075c099a5ca7ad63784195c5db1c3e")
+    /// From the module that names the process too (29 December 2026).
+    static let withProcess = Vector(
+        request: #"{"v":1,"id":"0123456789abcdef0123456789abcdef","nonce":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","created":100,"expires":160,"host":"example-mac","user":"tester","uid":501,"pid":94918,"service":"sudo","tty":"","cwd":"/usr/share","argv":["sudo","request","/usr/bin/true"],"env":{"PATH":"/usr/bin:/bin"},"pane":"%3","parent":"bash"}"#,
+        hash: "87d2402d88af308ded6467dc6ccffdb32794439da0d9865e8ff5d74071e337ba")
 }

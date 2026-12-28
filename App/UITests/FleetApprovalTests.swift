@@ -22,6 +22,7 @@ final class FleetApprovalTests: ApprovalTestCase {
 
         try approves()
         try denies()
+        try namesTheSession()
         try expires()
         try answersTwoInTurn()
         try showsWhatWasCut()
@@ -76,6 +77,16 @@ final class FleetApprovalTests: ApprovalTestCase {
         let id = try ask(["deny"])
         app.buttons["approval-deny"].waitAndTap()
         try expect("denied", of: id)
+    }
+
+    private func namesTheSession() throws {
+        let id = try ask(["named"], seconds: 120, session: "hub")
+        let asker = app.descendants(matching: .any)["approval-asker"].firstMatch
+        waitFor("fleet found the session") { asker.label.contains("Claude Code, session hub") }
+        XCTAssertTrue(asker.label.contains("Pane %3 in /"), asker.label)
+        save("fleet-session")
+        try approve(id)
+        try expect("approved", of: id)
     }
 
     private func expires() throws {
@@ -155,7 +166,7 @@ final class FleetApprovalTests: ApprovalTestCase {
         approveButton.tap()
         // The new watch never heard of it, so only the answer tells.
         look(matches: true) { self.withdrawn.exists }
-        XCTAssertTrue(withdrawn.label.contains("Nothing was approved"), withdrawn.label)
+        XCTAssertTrue(withdrawn.label.contains("says that it did not take the approval"), withdrawn.label)
         close()
         let next = try ask(["after"])
         try approve(next)
@@ -232,11 +243,13 @@ final class FleetApprovalTests: ApprovalTestCase {
     private func listens() { waitFor("the Mac has this phone as a listener", seconds: 60) { self.isListening } }
 
     private func ask(
-        _ words: [String], environment: [String: String]? = nil, seconds: Int = 60, change: [String]? = nil, isShown: Bool = true
+        _ words: [String], environment: [String: String]? = nil, seconds: Int = 60, change: [String]? = nil, session: String? = nil,
+        isShown: Bool = true
     ) throws -> String {
         var call: [String: Any] = ["words": words, "seconds": seconds]
         call["environment"] = environment
         call["change"] = change
+        call["session"] = session
         let id = try XCTUnwrap(mac("ask", call)["id"] as? String)
         if isShown { XCTAssertTrue(app.buttons["approval-deny"].waitForExistence(timeout: 8)) }
         return id

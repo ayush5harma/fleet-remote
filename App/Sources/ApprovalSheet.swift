@@ -11,6 +11,7 @@ struct ApprovalSheet: View {
     /// Long enough for a finger already on its way to somewhere else.
     @State private var hasSettled = false
     @State private var hasSeenTheEnd = false
+    @State private var isAtEnd = false
 
     var body: some View {
         NavigationStack {
@@ -22,6 +23,14 @@ struct ApprovalSheet: View {
                     geometry.contentSize.height > 1 && geometry.containerSize.height > 1
                         && geometry.visibleRect.maxY >= geometry.contentSize.height - 8
                 } action: { _, isAtEnd in
+                    self.isAtEnd = isAtEnd
+                    if isAtEnd { hasSeenTheEnd = true }
+                }
+                // Names that come late push the last lines down, perhaps off
+                // the screen before anybody saw them.
+                .task(id: center.queue.asker(of: item.id)) {
+                    hasSeenTheEnd = false
+                    try? await Task.sleep(for: .milliseconds(300))
                     if isAtEnd { hasSeenTheEnd = true }
                 }
                 answers
@@ -44,7 +53,8 @@ struct ApprovalSheet: View {
                         .accessibilityIdentifier("approval-all")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if !isWithdrawn { TimeLeft(seconds: item.secondsLeft(at: now), hasExpired: hasExpired) }
+                    // Nothing to be in time for.
+                    if !isAnswered { TimeLeft(seconds: item.secondsLeft(at: now), hasExpired: hasExpired) }
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
@@ -113,17 +123,22 @@ struct ApprovalSheet: View {
 
     private var isRequest: Bool { (try? item.content.get()) != nil }
 
-    private var isOver: Bool {
+    private var isAnswered: Bool {
         if case .failed(_, final: true) = center.step { return true }
-        return isWithdrawn || hasExpired && !center.isBusy
+        return isWithdrawn
     }
+
+    private var isOver: Bool { isAnswered || hasExpired && !center.isBusy }
 
     /// What this device did, and no more: an approval that left it and was
     /// never confirmed may have counted.
     private var outcome: String {
-        center.queue.mayBeApproved(item.id)
-            ? "\(item.hostName) did not confirm the approval that this \(Device.name) sent, so look at the terminal where sudo waited."
-            : "Nothing was approved from this \(Device.name)."
+        switch center.queue.outcome(of: item.id) {
+        case .noneSent: "Nothing was approved from this \(Device.name)."
+        case .refused: "\(item.hostName) says that it did not take the approval from this \(Device.name)."
+        case .unconfirmed:
+            "\(item.hostName) did not confirm the approval that this \(Device.name) sent, so look at the terminal where sudo waited."
+        }
     }
 
     private var withdrawn: String { "This request is no longer waiting on \(item.hostName). \(outcome)" }
@@ -319,7 +334,7 @@ private struct AskerCard: View {
     @State private var isOpen = false
 
     var body: some View {
-        if let asker, !asker.name.isEmpty || !asker.why.isEmpty {
+        if let asker {
             // Unlike the facts below: an outline of dashes and no ground.
             Button { withAnimation { isOpen.toggle() } } label: { account(asker) }
                 .buttonStyle(.plain)
@@ -328,7 +343,7 @@ private struct AskerCard: View {
         } else if let request {
             VStack(alignment: .leading, spacing: 3) {
                 RequestText(Asker.name(nil, request), style: .headline)
-                RequestText(Asker.place(asker, request), style: .subheadline, lines: 2).foregroundStyle(.secondary)
+                RequestText(Asker.place(nil, request), style: .subheadline, lines: 2).foregroundStyle(.secondary)
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             .accessibilityElement(children: .combine)
@@ -387,9 +402,11 @@ extension Asker {
     /// Two sessions can go by one name. Two panes cannot.
     static func place(_ asker: Asker?, _ request: ApprovalRequest?) -> [Part] {
         let pane = [asker?.pane, request?.pane].compactMap(\.self).first { !$0.isEmpty }
+        // A long one would leave no room for the folder.
+        let short = pane.map { $0.count > 40 ? $0.prefix(40) + "…" : $0 }
         let folder = request.map { [Part.its($0.folder)] } ?? []
-        guard let pane else { return [.app("In ")] + folder }
-        return [.app("Pane "), .its(pane)] + (folder.isEmpty ? [] : [.app(" in ")] + folder)
+        guard let short else { return folder.isEmpty ? [] : [.app("In ")] + folder }
+        return [.app("Pane "), .its(short)] + (folder.isEmpty ? [] : [.app(" in ")] + folder)
     }
 
     var says: [Part] { [.app("Says: “"), .its(why), .app("”")] }

@@ -58,6 +58,7 @@ private func request(_ arguments: [String]) throws -> ApprovalRequest {
 
     @Test(arguments: [
         ApprovalVectors.plain, ApprovalVectors.noVariables, ApprovalVectors.hidden, ApprovalVectors.truncated,
+        ApprovalVectors.withProcess,
     ])
     func signsTheBytesThatArrived(vector: ApprovalVectors.Vector) throws {
         let message = try ApprovalRequest(bytes: vector.bytes).signedMessage
@@ -110,6 +111,7 @@ private func request(_ arguments: [String]) throws -> ApprovalRequest {
     /// It came later, and Macs without it are still there.
     @Test func takesTheProcessWithOrWithout() throws {
         #expect(try ApprovalRequest(bytes: ApprovalVectors.plain.bytes).process == nil)
+        #expect(try ApprovalRequest(bytes: ApprovalVectors.withProcess.bytes).process == 94_918)
         for (old, new) in [(#""uid":501,"#, #""uid":501,"pid":4711,"#), (#""parent":"bash""#, #""parent":"bash","pid":4711"#)] {
             let request = try ApprovalRequest(bytes: plain(old, new))
             #expect(request.process == 4711)

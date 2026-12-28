@@ -182,6 +182,7 @@ final class ApprovalCenter {
         clocks[host] = nil
         // What still waits comes again with the next watch.
         let open = queue.current
+        if let open, open.id.host == host, step == .asking { answering?.cancel() }
         queue.forget(host)
         if open != nil, queue.current != open { hasMovedOn = true }
         switch listening[host] {
@@ -317,6 +318,8 @@ final class ApprovalCenter {
 
     /// From the list, by the user's own tap.
     func open(_ item: ApprovalQueue.Item) {
+        // Two fingers can tap this and Approve at once.
+        guard !isBusy else { return }
         queue.open(item.id)
         (showsAll, hasMovedOn) = (false, false)
     }
@@ -332,7 +335,7 @@ final class ApprovalCenter {
     }
 
     func approve(_ item: ApprovalQueue.Item) {
-        guard isFree(for: item), case .success(let request) = item.content, let key = usableKey else { return }
+        guard isFree(for: item), !showsAll, case .success(let request) = item.content, let key = usableKey else { return }
         queue.set(.asking, for: item.id)
         // A question about something that is over would still be on the screen.
         let ending = Task {
@@ -391,7 +394,8 @@ final class ApprovalCenter {
             try await client.answer(answer)
         } catch {
             // Every other failure means that it did not arrive or was not taken.
-            if answer.approves, error as? HostClient.AnswerFailure != .mayHaveArrived { queue.approvalFailed(item.id) }
+            let failure = error as? HostClient.AnswerFailure
+            if answer.approves, failure != .mayHaveArrived { queue.approvalFailed(item.id, refusedByMac: failure != nil) }
             throw error
         }
         guard queue.current == item else { return }
@@ -412,7 +416,8 @@ final class ApprovalCenter {
 
     private func finish(_ item: ApprovalQueue.Item) {
         queue.finish(item.id)
-        hasMovedOn = queue.current != nil
+        // Without a next one too: it can come while the sheet still goes down.
+        hasMovedOn = true
         showQueue()
     }
 }
