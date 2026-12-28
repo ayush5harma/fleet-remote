@@ -27,6 +27,16 @@
       },
       "versions": [
         {
+          "version": "0.4.0",
+          "buildVersion": "6",
+          "size": 5107102,
+          "sha256": "14f9a030aa068618a9e62d596b3f1b948053e743382c50e65aa1c12f8d147729",
+          "minOSVersion": "26.0",
+          "date": "2026-12-28T20:48:21Z",
+          "downloadURL": "https://github.com/ayush5harma/fleet-remote/releases/download/v0.4.0/Fleet-Remote-0.4.0.ipa",
+          "localizedDescription": "Approve a waiting sudo on your Mac with Face ID, where fleet's phone approval is on. More room for the terminal in every orientation, and a layout for iPhone Duo. Put this on the phone before you update fleet on the Mac."
+        },
+        {
           "version": "0.3.0",
           "buildVersion": "3",
           "size": 4790073,
