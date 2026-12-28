@@ -277,7 +277,15 @@ final class ApprovalCenter {
     func approve(_ item: ApprovalQueue.Item) {
         guard isFree(for: item), case .success(let request) = item.content, let key = usableKey else { return }
         step = .asking
+        // A question about something that is over would still be on the screen.
+        let ending = Task {
+            try await Task.sleep(until: item.deadline, clock: .continuous)
+            guard queue.current == item, step == .asking else { return }
+            answering?.cancel()
+            step = .deciding
+        }
         answering = Task {
+            defer { ending.cancel() }
             do {
                 // Nothing of the request: the caller chose its words.
                 let signature = try await key.sign(request.signedMessage, reason: "Approve this one sudo on \(item.hostName)")

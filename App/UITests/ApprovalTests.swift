@@ -47,6 +47,7 @@ final class ApprovalTests: XCTestCase {
         try comesUpOverAnotherSheet()
         try refusesOneOfAnotherMac()
         try saysThatOneExpired()
+        try takesTheQuestionBack()
 
         XCUIDevice.shared.press(.home)
         waitFor("the Mac hears that the app is away") { !self.isListening }
@@ -126,8 +127,7 @@ final class ApprovalTests: XCTestCase {
         save("request")
         approveButton.tap()
         allowFaceID()
-        pause(1)
-        FaceID.look(matches: true)
+        look(matches: true) { self.answer(to: request) != nil }
         try expectApproval(of: request)
         XCTAssertTrue(approveButton.waitForNonExistence(timeout: 5))
     }
@@ -151,11 +151,9 @@ final class ApprovalTests: XCTestCase {
 
         // Somebody else's face, and then the user's own mind.
         approveButton.tap()
-        pause(1)
-        FaceID.look(matches: false)
-        pause(1)
         let cancel = springboard.buttons["Cancel"].firstMatch
-        if cancel.waitForExistence(timeout: 5) { cancel.tap() }
+        look(matches: false) { cancel.exists }
+        cancel.tap()
         let problem = app.descendants(matching: .any)["approval-problem"].firstMatch
         XCTAssertTrue(problem.waitForExistence(timeout: 10))
         XCTAssertNil(answer(to: request))
@@ -179,8 +177,7 @@ final class ApprovalTests: XCTestCase {
         XCTAssertFalse(approveButton.isEnabled, "not in the first second")
         readToTheEnd()
         approveButton.tap()
-        pause(1)
-        FaceID.look(matches: true)
+        look(matches: true) { self.answer(to: second) != nil }
         try expectApproval(of: second)
         XCTAssertTrue(approveButton.waitForNonExistence(timeout: 5))
     }
@@ -208,6 +205,21 @@ final class ApprovalTests: XCTestCase {
         app.buttons["approval-deny"].waitAndTap()
         XCTAssertEqual(try waitForAnswer(to: request)["decision"] as? String, "deny")
         XCTAssertTrue(refusal.waitForNonExistence(timeout: 5))
+    }
+
+    /// The question for a face goes away with the request it is about.
+    private func takesTheQuestionBack() throws {
+        let request = try ask(["sudo", "/usr/bin/true"], lasting: 20)
+        XCTAssertTrue(approveButton.waitForExistence(timeout: 5))
+        readToTheEnd()
+        approveButton.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["approval-expired"].firstMatch.waitForExistence(timeout: 30))
+        FaceID.look(matches: true)
+        pause(2)
+        XCTAssertNil(answer(to: request))
+        app.buttons["Close"].waitAndTap()
+        XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 5))
+        try FileManager.default.removeItem(at: approve.appending(path: "requests/\(request.id).req"))
     }
 
     private func saysThatOneExpired() throws {
@@ -293,6 +305,15 @@ final class ApprovalTests: XCTestCase {
         for name in ["OK", "Allow"] where springboard.alerts.buttons[name].waitForExistence(timeout: 2) {
             springboard.alerts.buttons[name].tap()
             return
+        }
+    }
+
+    /// A look from before iOS asks is lost, and when it asks depends on how busy
+    /// the machine is.
+    private func look(matches: Bool, until done: () -> Bool) {
+        for _ in 0..<12 where !done() {
+            FaceID.look(matches: matches)
+            pause(1.5)
         }
     }
 

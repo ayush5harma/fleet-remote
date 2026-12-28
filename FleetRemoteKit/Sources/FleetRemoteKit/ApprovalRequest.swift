@@ -21,7 +21,7 @@ public enum ApprovalRefusal: Error, Hashable, Sendable, LocalizedError {
         case .otherHost(let named, let expected?):
             "The request says it comes from “\(VisibleText(named).flat.prefix(80))”, and this Mac is “\(expected)”. If you renamed the Mac, pair with it again."
         case .otherHost(let named, nil):
-            "The request says it comes from “\(VisibleText(named).flat.prefix(80))”. Another saved Mac goes by the same name with other keys, and nothing here could tell you the two apart. Remove one of them, or rename one Mac and pair with it again."
+            "The request says it comes from “\(VisibleText(named).flat.prefix(80))”. Another saved entry goes by that name too and does not have the same host keys, so nothing here could tell the requests of the two apart. Remove one of them, or rename one Mac and pair with it again."
         }
     }
 }
@@ -44,7 +44,7 @@ public struct ApprovalRequest: Hashable, Sendable, Identifiable {
     /// a character of three. Longer ones are not from it, and would only keep
     /// this app busy.
     private static let longest = ["host": 768, "user": 768, "service": 64, "tty": 192, "cwd": 3072, "pane": 48, "parent": 192]
-    private static let longestCommand = 3 * 4096
+    private static let longestText = 3 * 4096
     private static let variables = ["HOME", "EDITOR", "VISUAL", "SUDO_EDITOR", "PATH"]
 
     public let bytes: Data
@@ -116,9 +116,9 @@ public struct ApprovalRequest: Hashable, Sendable, Identifiable {
         guard environment.count == pairs.count, names == Self.variables.filter(names.contains) else {
             throw .malformed("its “env” holds something else than the five variables")
         }
-        // The module's limit is for both together.
-        guard (words + environment.map(\.value)).reduce(0, { $0 + $1.utf8.count }) <= Self.longestCommand else {
-            throw .malformed("its command is too long")
+        // The module counts the two apart.
+        for texts in [words, environment.map(\.value)] where texts.reduce(0, { $0 + $1.utf8.count }) > Self.longestText {
+            throw .malformed("its command or its variables are too long")
         }
 
         switch values["truncated"] {
@@ -200,7 +200,7 @@ public enum ApprovalWarning: Hashable, Sendable {
     case rootShell
     /// `sudo -e`: files are edited by the caller's editor, then written back.
     case editsFiles
-    /// `sudo` was started as something else, by the name given.
+    /// The first word is not `sudo`, but this.
     case otherName(String)
     /// The command line itself sets these for the command.
     case assignments([String])
@@ -230,6 +230,10 @@ extension ApprovalRequest {
         guard let index = line.commandIndex, !line.edits else { return false }
         return !arguments[index].utf8.contains(UInt8(ascii: "/"))
     }
+
+    /// The first word is `sudoedit` or any other name but `sudo`: whether it
+    /// runs a command or edits files, the request does not say.
+    public var hasOtherName: Bool { SudoCommandLine(arguments).otherName != nil }
 
     /// Files are edited, and no command runs.
     public var editsFiles: Bool { SudoCommandLine(arguments).edits }

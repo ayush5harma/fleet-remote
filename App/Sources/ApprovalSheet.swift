@@ -208,7 +208,7 @@ private struct RequestDetails: View {
     var body: some View {
         let warnings = request.warnings
         VStack(alignment: .leading, spacing: 20) {
-            Text(verbatim: "\(request.editsFiles ? "Edit this" : "Run this") as \(VisibleText(request.runsAs).flat)?")
+            Text(verbatim: "\(verb) this as \(VisibleText(request.runsAs).flat)?")
                 .font(.title2.bold())
                 .accessibilityAddTraits(.isHeader)
             Warnings(warnings: warnings.filter { !$0.isAboutEnvironment })
@@ -221,6 +221,8 @@ private struct RequestDetails: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private var verb: String { request.editsFiles ? "Edit" : request.hasOtherName ? "Run or edit" : "Run" }
 
     /// Out of room, the Mac sends what is left with nothing in it.
     private var empty: String { request.isTruncated ? "⟨empty or cut⟩" : "⟨empty⟩" }
@@ -416,7 +418,7 @@ extension ApprovalWarning {
         case .editsFiles:
             return "The words after the options are files. The editor of whoever ran sudo changes them, and they are written back with these rights. You do not see the changes."
         case .otherName(let name):
-            return "The first word is a name its caller made up: \(name.isEmpty ? "an empty one" : VisibleText(name).flat). It is sudo that asks, whatever it is called."
+            return "The first word is \(name.isEmpty ? "empty" : VisibleText(name).flat). It is sudo that asks, but started as sudoedit it edits files instead of running a command, and the request does not tell which. Read the words after the options as either."
         case .assignments(let names):
             return "\(names.map { VisibleText($0).flat }.formatted(.list(type: .and))): written into the command below, and passed on to what runs. They can change what it does."
         case .hiddenCharacters(let characters):

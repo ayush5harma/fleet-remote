@@ -152,7 +152,9 @@ Rules where the protocol leaves room:
 - **Which Mac.** A signature counts on the Mac that made the request. So the name
   in it must be, byte for byte, the one in the pairing link, or for a Mac typed in
   by hand the name the user gave it. Where two saved Macs go by one name and do
-  not have exactly the same host keys, neither can be approved for.
+  not have exactly the same host keys, neither can be approved for. Pair a Mac by
+  its code rather than by hand: a Mac typed in under another name than its own
+  does not keep others from using that name.
 - **Time.** `expires` is compared with the Mac's clock, as its heartbeats tell it.
 - **Form.** The app accepts exactly the fields of version 1 in their order, each
   once, and none longer than three times what the module takes in, which is what

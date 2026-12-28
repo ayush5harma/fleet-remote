@@ -208,8 +208,8 @@ struct ConfirmPairingView: View {
                 Text("Its port and addresses change. It keeps its name here\(saved.name == link.name ? "" : ", although the code calls it \(link.name)"). No key is added or removed.")
                     .foregroundStyle(.secondary)
                 // Which Mac a request comes from is checked by this name.
-                if saved.pairedName ?? saved.name != link.name {
-                    Text("Its requests to approve sudo then have to name the Mac \(link.name).").foregroundStyle(.secondary)
+                if let name = review.newNameInApprovals {
+                    Text("Its requests to approve sudo then have to name the Mac \(name).").foregroundStyle(.secondary)
                 }
                 LabeledContent("Port now", value: String(saved.port))
                 ForEach(saved.addresses, id: \.self) { LabeledContent("\($0.network.label) now", value: $0.host) }

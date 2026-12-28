@@ -185,7 +185,9 @@ extension ApprovalKey.Failure {
             }
             next = error.userInfo[NSUnderlyingErrorKey] as? NSError
         }
-        self = biometryLooksChanged ? .biometryChanged : .unusable(error.localizedDescription)
+        // By number too: iOS has many of these, and its words tell few apart.
+        let (last, words) = (error as NSError, error.localizedDescription)
+        self = biometryLooksChanged ? .biometryChanged : .unusable("\(words) \(last.domain) \(last.code)")
     }
 }
 

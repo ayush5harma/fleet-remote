@@ -79,7 +79,9 @@ private func request(_ arguments: [String]) throws -> ApprovalRequest {
         #expect(throws: ApprovalRefusal.malformed("its “parent” is too long")) {
             try ApprovalRequest(bytes: plain(#""parent":"bash""#, #""parent":"\#(long)""#))
         }
-        #expect(throws: ApprovalRefusal.malformed("its command is too long")) { try request(["sudo", long, long, long, long]) }
+        #expect(throws: ApprovalRefusal.malformed("its command or its variables are too long")) {
+            try request(["sudo", long, long, long, long])
+        }
         #expect(try request(["sudo", long, long, long]).arguments.count == 4)
         // Quick, however many fields there are.
         let fields = (0..<5000).map { #""k\#($0)":1"# }.joined(separator: ",")
@@ -255,6 +257,9 @@ extension ApprovalVectors.Vector {
         (["sudo", "-Hu", "dev", "true"], "dev"), (["sudo", "--user=dev", "true"], "dev"), (["sudo", "--us", "dev", "true"], "dev"),
         (["sudo", "-u", "a", "-u", "b", "true"], "b"), (["sudo", "-u", "a", "-g", "staff", "true"], "a"),
         (["sudo", "id", "-u", "dev"], "root"), (["sudo", "-u", "#501", "true"], "#501"),
+        // What looks like a variable or an option here is the command.
+        (["sudo", "=x", "-u", "dev", "true"], "root"), (["sudo", "-p", "--", "./A=b", "-u", "dev", "true"], "root"),
+        (["sudo", "-p", "--", "-u", "dev", "true"], "dev"), (["sudo", "-h", "/a=b", "-u", "dev", "true"], "dev"),
     ])
     func knowsWhoItRunsAs(arguments: [String], user: String) throws {
         #expect(try request(arguments).runsAs == user)
@@ -267,20 +272,20 @@ extension ApprovalVectors.Vector {
     }
 
     @Test(arguments: [
-        ["sudo", "-e", "/etc/hosts"], ["sudo", "--edit", "/etc/hosts"], ["sudo", "-ne", "hosts"], ["sudoedit", "hosts"],
-        ["/tmp/xedit", "hosts"],
+        ["sudo", "-e", "/etc/hosts"], ["sudo", "--edit", "/etc/hosts"], ["sudo", "-ne", "hosts"],
     ])
     func seesThatFilesAreEdited(arguments: [String]) throws {
         let request = try request(arguments)
         #expect(request.editsFiles && !request.isLookedUp)
-        #expect(request.warnings.contains(.editsFiles))
-        #expect(request.warnings.contains(.otherName("/tmp/xedit")) == (arguments[0] == "/tmp/xedit"))
+        #expect(request.warnings.contains(.editsFiles) && !request.hasOtherName)
     }
 
     @Test func seesAnotherName() throws {
         #expect(try request(["true", "rm"]).warnings.contains(.otherName("true")))
         #expect(try request(["", "rm"]).warnings.contains(.otherName("")))
-        #expect(try request(["edit", "rm"]).editsFiles == false)
+        // It says so itself, which proves nothing.
+        let edit = try request(["sudoedit", "/tmp/x"])
+        #expect(edit.hasOtherName && !edit.editsFiles && edit.warnings.contains(.otherName("sudoedit")))
         #expect(try request(["/usr/bin/sudo", "sed", "-e", "x"]).warnings == [.environment(["PATH"])])
     }
 
@@ -618,6 +623,8 @@ extension ApprovalVectors.Vector {
         let shed = try book.accept(link("shed", key: keyB, address: "100.64.0.11"), doubleChecked: false)
         try book.accept(link("desk", key: keyB, address: "100.64.0.11"), doubleChecked: true)
         #expect(book.nameInApprovals(of: shed) == "shed" && book.nameInApprovals(of: desk) == "desk")
+        #expect(try book.review(link("desk", key: keyB, address: "100.64.0.11")).newNameInApprovals == nil)
+        #expect(try book.review(link("barn", key: keyB, address: "100.64.0.11")).newNameInApprovals == "barn")
         // Renamed at the host, then paired again.
         try book.accept(link("barn", key: keyB, address: "100.64.0.11"), doubleChecked: true)
         #expect(book.nameInApprovals(of: shed) == "barn" && book.hosts.last?.name == "shed")

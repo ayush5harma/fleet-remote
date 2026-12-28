@@ -82,12 +82,7 @@ public struct HostBook: Sendable {
             // same machine, not that the link may add keys to trust.
             list[index].port = link.port
             list[index].addresses = addresses
-            // Requests to approve carry the host's own name. A link must not
-            // give a host the name of another one, whose requests it could then
-            // pass on as its own.
-            if !hosts.contains(where: { $0.id != saved.id && $0.ownName == link.name }) {
-                list[index].pairedName = link.name
-            }
+            list[index].pairedName = review.newNameInApprovals ?? saved.pairedName
             try save(list)
             return saved.id
         }
@@ -146,5 +141,5 @@ public struct HostBook: Sendable {
 }
 
 extension RemoteHost {
-    fileprivate var ownName: String { pairedName ?? name }
+    var ownName: String { pairedName ?? name }
 }
