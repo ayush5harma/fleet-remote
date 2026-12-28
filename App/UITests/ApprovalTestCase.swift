@@ -7,6 +7,8 @@ import notify
 class ApprovalTestCase: XCTestCase {
     var app: XCUIApplication!
     var values: [String: String] = [:]
+    /// What a host needs to let the app in.
+    private(set) var loginKey = ""
     var scratch: URL { URL(filePath: values["SCRATCH_DIR"]!) }
 
     override func setUp() async throws {
@@ -25,14 +27,18 @@ class ApprovalTestCase: XCTestCase {
         app.buttons["This Device's Key"].firstMatch.waitAndTap()
         let key = app.staticTexts["public-key"]
         XCTAssertTrue(key.waitForExistence(timeout: 10))
-        try (key.label + "\n").write(
-            to: scratch.appending(path: "authorized_keys"), atomically: false, encoding: .utf8)
+        loginKey = key.label + "\n"
+        try loginKey.write(to: scratch.appending(path: "authorized_keys"), atomically: false, encoding: .utf8)
         app.buttons["Done"].firstMatch.waitAndTap()
 
+        add(name, port: values["SCRATCH_PORT"]!, fingerprint: values["SCRATCH_FINGERPRINT"]!)
+        XCTAssertTrue(app.descendants(matching: .any)["pane-Approve the release plan?"].firstMatch.waitForExistence(timeout: 20))
+    }
+
+    func add(_ name: String, port: String, fingerprint: String) {
         var link = URLComponents(string: "fleet-remote://pair")!
         link.queryItems = [
-            "host": name, "user": values["SCRATCH_USER"]!, "port": values["SCRATCH_PORT"]!,
-            "other.address": "127.0.0.1", "hostkey": values["SCRATCH_FINGERPRINT"]!,
+            "host": name, "user": values["SCRATCH_USER"]!, "port": port, "other.address": "127.0.0.1", "hostkey": fingerprint,
         ].map { URLQueryItem(name: $0.key, value: $0.value) }
         XCUIDevice.shared.system.open(link.url!)
         let open = springboard.buttons["Open"]
@@ -40,13 +46,15 @@ class ApprovalTestCase: XCTestCase {
         app.buttons["Add"].firstMatch.waitAndTap()
         let anyway = app.alerts.buttons["Add Anyway"]
         if anyway.waitForExistence(timeout: 2) { anyway.tap() }
-        XCTAssertTrue(app.descendants(matching: .any)["pane-Approve the release plan?"].firstMatch.waitForExistence(timeout: 20))
     }
 
     // MARK: Driving
 
     var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
     var approveButton: XCUIElement { app.buttons["approval-approve"].firstMatch }
+
+    var withdrawn: XCUIElement { app.staticTexts["approval-withdrawn"].firstMatch }
+    var device: String { UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone" }
 
     /// iOS asks once whether the app may use Face ID at all.
     func allowFaceID() {

@@ -8,8 +8,10 @@ tmux user option @fleet_state, which the tests and screenshots set.
 
 Where the scratch directory has a folder `approve`, it also plays a Mac that
 asks phones before sudo, as fleet's docs/phone-approval.md describes: a file
-requests/ID.req is a waiting sudo, responses/ID.rsp its answer. Nothing here
-has anything to do with the real sudo.
+requests/ID.req is a waiting sudo, responses/ID.rsp its answer. A file
+requests/ID.about holds the line about who asks, and a file `old` makes it a Mac
+from before that line and the one for a request that is gone. Nothing here has
+anything to do with the real sudo.
 """
 import base64
 import fcntl
@@ -71,26 +73,52 @@ def watch(key):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         die("another 'approvals watch' is already listening for this user", 4)
-    # For the tests: the Mac takes a phone for present while this is there.
+    # For the tests: the Mac takes a phone for present while this is there. It
+    # holds the process that carries the connection.
     marker = APPROVE + "/listening"
-    open(marker, "w").close()
-    sent, beat = set(), 0
+    with open(marker + ".tmp", "w") as file:
+        file.write(str(connection()))
+    os.rename(marker + ".tmp", marker)
+    old = os.path.exists(APPROVE + "/old")
+    sent, told, beat = {}, set(), 0
     try:
         while True:
             if time.time() - beat >= 15:
                 beat = int(time.time())
                 print('{"heartbeat":%d}' % beat, flush=True)
-            for name in sorted(os.listdir(APPROVE + "/requests")):
+            names = sorted(os.listdir(APPROVE + "/requests"))
+            for name, ends in list(sent.items()):
+                if name not in names or time.time() > ends:
+                    # Once each, however long the file stays.
+                    sent[name] = float("inf")
+                    if ends != float("inf") and not old:
+                        print('{"gone":"%s"}' % name[:32], flush=True)
+            for name in names:
+                if re.fullmatch(r"[0-9a-f]{32}\.about", name) and name not in told and not old:
+                    told.add(name)
+                    with open(APPROVE + "/requests/" + name) as file:
+                        print(json.dumps({"about": name[:32], **json.load(file)}), flush=True)
                 if not re.fullmatch(r"[0-9a-f]{32}\.req", name) or name in sent:
                     continue
-                sent.add(name)
                 with open(APPROVE + "/requests/" + name, "rb") as file:
-                    text = base64.b64encode(file.read()).decode()
-                print('{"id":"%s","request":"%s"}' % (name[:32], text), flush=True)
+                    data = file.read()
+                sent[name] = int(re.search(rb'"expires":(\d+)', data).group(1))
+                print('{"id":"%s","request":"%s"}' % (name[:32], base64.b64encode(data).decode()), flush=True)
             if select.select([sys.stdin], [], [], 0.2)[0] and not os.read(0, 4096):
                 return
     finally:
         os.remove(marker)
+
+
+def connection():
+    pid = os.getppid()
+    while pid > 1:
+        parent, name = subprocess.run(
+            ["ps", "-o", "ppid=,comm=", "-p", str(pid)], capture_output=True, text=True).stdout.strip().split(None, 1)
+        if "sshd" in name:
+            return pid
+        pid = int(parent)
+    return 0
 
 
 def respond():
@@ -102,6 +130,9 @@ def respond():
     with open(APPROVE + "/responses/%s.rsp" % answer["id"], "w") as file:
         file.write(line)
     os.rename(request, request + ".answered")
+    # A Mac that is slow to say so, while the watch already tells that it is gone.
+    if os.path.exists(APPROVE + "/slow"):
+        time.sleep(float(open(APPROVE + "/slow").read()))
 
 
 def approvers():

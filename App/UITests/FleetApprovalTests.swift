@@ -88,7 +88,7 @@ final class FleetApprovalTests: ApprovalTestCase {
     private func answersTwoInTurn() throws {
         let first = try ask(["one"])
         let second = try ask(["two"], isShown: false)
-        XCTAssertTrue(app.staticTexts["1 more is waiting"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 of 2"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["approval-command"].label.hasSuffix("one"))
         try approve(first)
         XCTAssertEqual(try verdict(on: first), "approved")
@@ -133,15 +133,14 @@ final class FleetApprovalTests: ApprovalTestCase {
         try expect("bad-signature", of: id)
     }
 
-    /// Ctrl+C at the Mac. The phone is not told, but an answer then is refused.
+    /// Ctrl+C at the Mac.
     private func isToldWhenSudoGaveUp() throws {
         let id = try ask(["gone"])
         try mac("interrupt", ["id": id])
         XCTAssertEqual(try verdict(on: id), "interrupted")
-        readToTheEnd()
-        approveButton.tap()
-        look(matches: true) { self.problem.exists }
-        XCTAssertTrue(problem.label.contains("no request with that id is waiting"), problem.label)
+        XCTAssertTrue(withdrawn.waitForExistence(timeout: 5))
+        XCTAssertEqual(withdrawn.label, "This request is no longer waiting on testhost. Nothing was approved from this \(device).")
+        XCTAssertFalse(approveButton.exists || app.buttons["approval-deny"].exists)
         save("fleet-gone")
         close()
     }
@@ -154,8 +153,9 @@ final class FleetApprovalTests: ApprovalTestCase {
         listens()
         readToTheEnd()
         approveButton.tap()
-        look(matches: true) { self.problem.exists }
-        XCTAssertTrue(problem.label.contains("no request with that id is waiting"), problem.label)
+        // The new watch never heard of it, so only the answer tells.
+        look(matches: true) { self.withdrawn.exists }
+        XCTAssertTrue(withdrawn.label.contains("Nothing was approved"), withdrawn.label)
         close()
         let next = try ask(["after"])
         try approve(next)

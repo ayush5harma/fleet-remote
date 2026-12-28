@@ -1,4 +1,3 @@
-import CryptoKit
 import XCTest
 
 /// Approving `sudo`, against the scratch host that scripts/approval-test.sh
@@ -6,10 +5,9 @@ import XCTest
 /// is a file that this test writes, and the answer one that it reads and checks
 /// as the Mac's module would.
 @MainActor
-final class ApprovalTests: ApprovalTestCase {
-    private var approve: URL { scratch.appending(path: "approve") }
-    private var publicKey: P256.Signing.PublicKey!
-    private var fingerprint = ""
+final class ApprovalTests: StandInTestCase {
+    private var approve: URL { mac.approve }
+    private var isListening: Bool { mac.isListening }
 
     func testAsksAndAnswers() throws {
         try pair(as: "example-mac")
@@ -18,9 +16,7 @@ final class ApprovalTests: ApprovalTestCase {
         XCTAssertFalse(button.exists, "a host without the feature shows nothing")
 
         // The same host, once its owner has turned the feature on.
-        for folder in ["requests", "responses"] {
-            try FileManager.default.createDirectory(at: approve.appending(path: folder), withIntermediateDirectories: true)
-        }
+        try turnOn(mac)
         leaveAndReturn()
         XCTAssertTrue(button.waitForExistence(timeout: 20))
         XCTAssertFalse(isListening, "it does not listen before the Mac has its key")
@@ -59,12 +55,7 @@ final class ApprovalTests: ApprovalTestCase {
     private func enroll(through button: XCUIElement) throws {
         button.waitAndTap()
         scroll(to: app.buttons["Make a Key for Approving"].firstMatch).waitAndTap()
-        let line = scroll(to: app.staticTexts["approval-key"])
-        let fields = line.label.split(separator: " ")
-        XCTAssertEqual(fields.first, "ecdsa-sha2-nistp256")
-        let wire = try XCTUnwrap(Data(base64Encoded: String(fields[1])))
-        publicKey = try P256.Signing.PublicKey(x963Representation: wire.suffix(65))
-        fingerprint = "SHA256:" + Data(SHA256.hash(data: wire)).base64EncodedString().replacingOccurrences(of: "=", with: "")
+        try readKey()
         save("enroll")
         XCTAssertEqual(
             scroll(to: app.descendants(matching: .any)["approval-typed"].firstMatch).label.replacingOccurrences(of: " ", with: ""),
@@ -206,7 +197,7 @@ final class ApprovalTests: ApprovalTestCase {
         let first = try ask(["sudo", "/bin/echo", "one"])
         XCTAssertTrue(approveButton.waitForExistence(timeout: 5))
         let second = try ask(["sudo", "/bin/echo", "two"])
-        XCTAssertTrue(app.staticTexts["1 more is waiting"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["1 of 2"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["approval-command"].label.hasSuffix("one"))
         save("queue")
         app.buttons["approval-deny"].waitAndTap()
@@ -337,66 +328,5 @@ final class ApprovalTests: ApprovalTestCase {
         XCTAssertTrue(app.buttons["Close"].waitForNonExistence(timeout: 5))
         XCTAssertNil(answer(to: request))
         try FileManager.default.removeItem(at: approve.appending(path: "requests/\(request.id).req"))
-    }
-
-    // MARK: The other side
-
-    private struct Asked {
-        let id: String
-        let bytes: Data
-    }
-
-    private var isListening: Bool { FileManager.default.fileExists(atPath: approve.appending(path: "listening").path) }
-
-    /// A waiting sudo, spelled as the Mac's module spells one.
-    private func ask(
-        _ arguments: [String], environment: [(String, String)] = [("PATH", "/usr/bin:/bin")], truncated: Bool = false,
-        host: String = "example-mac", lasting: Int = 60
-    ) throws -> Asked {
-        func text(_ value: String) -> String {
-            var out = "\""
-            for scalar in value.unicodeScalars {
-                switch scalar {
-                case "\"", "\\": out += "\\\(scalar)"
-                case "\u{202E}", "\u{0}"..."\u{1F}": out += String(format: "\\u%04x", scalar.value)
-                default: out.unicodeScalars.append(scalar)
-                }
-            }
-            return out + "\""
-        }
-        func hex(_ count: Int) -> String { (0..<count).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined() }
-        let id = hex(16)
-        let now = Int(Date.now.timeIntervalSince1970)
-        let line =
-            #"{"v":1,"id":"\#(id)","nonce":"\#(hex(32))","created":\#(now),"expires":\#(now + lasting),"host":\#(text(host)),"user":"dev","uid":501,"service":"sudo","tty":"/dev/ttys003","cwd":"/srv/project","argv":["#
-            + arguments.map(text).joined(separator: ",") + #"],"env":{"#
-            + environment.map { "\(text($0.0)):\(text($0.1))" }.joined(separator: ",") + "},"
-            + (truncated ? #""truncated":true,"# : "") + #""pane":"%3","parent":"claude"}"# + "\n"
-        let file = approve.appending(path: "requests/\(id).req")
-        try line.write(to: file.appendingPathExtension("tmp"), atomically: true, encoding: .utf8)
-        try FileManager.default.moveItem(at: file.appendingPathExtension("tmp"), to: file)
-        return Asked(id: id, bytes: Data(line.utf8))
-    }
-
-    private func answer(to request: Asked) -> [String: Any]? {
-        guard let data = try? Data(contentsOf: approve.appending(path: "responses/\(request.id).rsp")) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    }
-
-    private func waitForAnswer(to request: Asked) throws -> [String: Any] {
-        waitFor("an answer") { self.answer(to: request) != nil }
-        return try XCTUnwrap(answer(to: request))
-    }
-
-    private func expectApproval(of request: Asked) throws {
-        let answer = try waitForAnswer(to: request)
-        XCTAssertEqual(answer["decision"] as? String, "approve")
-        XCTAssertEqual(answer["key"] as? String, fingerprint)
-        let hash = SHA256.hash(data: request.bytes).map { String(format: "%02x", $0) }.joined()
-        let der = try XCTUnwrap(Data(base64Encoded: XCTUnwrap(answer["sig"] as? String)))
-        XCTAssertTrue(
-            publicKey.isValidSignature(
-                try P256.Signing.ECDSASignature(derRepresentation: der),
-                for: Data("fleet-approve-v1\n\(request.id)\n\(hash)\napprove\n".utf8)))
     }
 }

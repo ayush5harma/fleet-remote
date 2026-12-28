@@ -1,11 +1,15 @@
 #!/bin/bash
-# Runs the approval UI test in one simulator against a scratch host whose
+# Runs an approval UI test in one simulator against scratch hosts whose
 # `phone-access` and `sudo` are stand-ins (scripts/fake-phone-access). Boots the
 # simulator only if needed and shuts it down again.
 #
 #   scripts/approval-test.sh SIMULATOR_UDID [SCREENSHOT_DIR] [light|dark] [TEXT_SIZE]
 #
 # TEXT_SIZE is a name such as UICTContentSizeCategoryAccessibilityL.
+#
+# TESTS in the environment is the class to run: ApprovalTests, or
+# StackedApprovalTests for several requests from two Macs and for how listening
+# goes on by itself.
 #
 # With FLEET_CHECKOUT, the path of a checkout of fleet, the approvals are fleet's
 # own code on a scratch folder instead (scripts/fleet-mac), and the test is
@@ -16,12 +20,15 @@ device=${1:?a simulator UDID, see: xcrun simctl list devices available}
 shots=${2:-build/screenshots}
 mkdir -p "$shots"
 shots=$(cd "$shots" && pwd)
+# Another kind of name would leave the text as it is, and the test green.
+case ${4:-UICTContentSizeCategory} in UICTContentSizeCategory*) ;; *) echo "no text size: $4" >&2; exit 2 ;; esac
 
 export FLEET_REMOTE_TEST_SOCKET=fleetremote-approvals
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/fleetremote-approvals.XXXXXX")
 mac=
 finish() {
   [ -z "$mac" ] || { kill "$mac" 2>/dev/null && wait "$mac" || true; }
+  FLEET_REMOTE_TEST_SOCKET=fleetremote-approvals-2 scripts/scratch-host.sh stop "$scratch/second" || true
   scripts/scratch-host.sh stop "$scratch" || true
   rm -rf "$scratch"
   xcrun simctl shutdown "$device" 2>/dev/null || true
@@ -35,7 +42,12 @@ tm set-option -g allow-rename off
 tm select-pane -t scratch -T "Approve the release plan?"
 tm set-option -p -t scratch @fleet_state needs-you
 
-tests=ApprovalTests
+tests=${TESTS:-ApprovalTests}
+second=
+if [ "$tests" = StackedApprovalTests ]; then
+  second=$(FLEET_REMOTE_TEST_SOCKET=fleetremote-approvals-2 \
+    scripts/scratch-host.sh start "$scratch/second" "ssh-ed25519 none" --phone-access)
+fi
 if [ -n "${FLEET_CHECKOUT:-}" ]; then
   tests=FleetApprovalTests
   scripts/fleet-mac "$FLEET_CHECKOUT" "$scratch" >build/fleet-mac.log 2>&1 &
@@ -60,6 +72,8 @@ status=0
 TEST_RUNNER_APPROVALS=$tests TEST_RUNNER_SCRATCH_DIR=$scratch TEST_RUNNER_SHOTS_DIR=$shots \
   TEST_RUNNER_SCRATCH_PORT=$(value port) TEST_RUNNER_SCRATCH_USER=$(value user) \
   TEST_RUNNER_SCRATCH_FINGERPRINT=$(value fingerprint) \
+  TEST_RUNNER_SECOND_PORT=$(sed -n 's/^port=//p' <<<"$second") \
+  TEST_RUNNER_SECOND_FINGERPRINT=$(sed -n 's/^fingerprint=//p' <<<"$second") \
   xcodebuild test -project FleetRemote.xcodeproj -scheme FleetRemote -destination "platform=iOS Simulator,id=$device" \
   -only-testing:"FleetRemoteUITests/$tests" \
   -derivedDataPath build/dd -skipPackagePluginValidation ARCHS=arm64 >build/approval-test.log 2>&1 || status=$?
