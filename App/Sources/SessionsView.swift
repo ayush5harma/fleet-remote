@@ -153,7 +153,7 @@ private struct PaneRowContent: View {
             if showsState {
                 StateSymbol(state: pane.state)
                     .font(.body.weight(.medium))
-                    .foregroundStyle(pane.state.color)
+                    .foregroundStyle(stateColor)
                     .frame(width: symbolWidth)
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -187,6 +187,11 @@ private struct PaneRowContent: View {
         .contentShape(.rect)
     }
 
+    /// A quiet state takes the quiet colour, which the open row darkens.
+    private var stateColor: Color {
+        pane.state == .done || pane.state == .unknown ? quiet : pane.state.color
+    }
+
     private var detail: Text {
         // Among several hosts, which one is all there is room to say.
         let place =
@@ -194,7 +199,7 @@ private struct PaneRowContent: View {
             ?? [pane.command, "\(pane.sessionName):\(pane.windowIndex)"].filter { !$0.isEmpty }.joined(separator: " · ")
         guard showsState else { return Text(place) }
         let word = Text(pane.state.word).fontWeight(pane.state == .needsYou ? .semibold : .regular)
-            .foregroundStyle(pane.state.color)
+            .foregroundStyle(stateColor)
         return Text("\(word) · \(place)")
     }
 
