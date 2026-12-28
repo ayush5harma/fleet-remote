@@ -12,6 +12,8 @@
 - A request says which session asks and, in that session's words, what for, apart
   from what you approve.
 - A request that was stopped at the Mac says so and loses its buttons.
+- Fixed: a Mac added by a link while another Mac's page was open stayed at
+  Connecting until you went back.
 
 ## 0.3.0 (2026-12-28)
 

@@ -156,7 +156,8 @@ there, and only while the app is on the screen.
    once and never again by itself. Status 0 means that the answer is in place, not
    that `sudo` took it, and the app says no more than that. Where the Mac says
    that no request with that id waits, or that it has expired, the app shows the
-   same as after `gone`.
+   same as after `gone`. If the answer was an approval, it does not say that nothing
+   was approved, only that the Mac says it did not take it.
 
 A watch that ends by itself is told by its status, never by its words:
 
@@ -199,7 +200,8 @@ Rules where the protocol leaves room:
   on the screen stays there until it is answered or closed, whatever comes. Each
   needs its own Face ID.
 - **More than eight** waiting requests of one Mac are not shown; its module allows
-  no more.
+  no more. Nor are more than twenty new ones within a minute, which a program could
+  send by letting each go at once.
 
 To have the Mac's own code judge the app's answers, compile its test harness and
 give its path:
