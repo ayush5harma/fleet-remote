@@ -15,6 +15,32 @@
 - Fixed: a Mac added by a link while another Mac's page was open stayed at
   Connecting until you went back.
 
+Layout in every orientation, and on iPhone Duo:
+
+- A window as low as a phone on its side gives its height to the terminal: two
+  rows of controls, and one over the keyboard, with the title bar put away
+  until the keyboard is down. The answers to a waiting program stay in that row,
+  and the controls use the width. At the largest text the terminal keeps rows.
+- The same holds where the keyboard leaves a wide window that low, as on an
+  iPad mini on its side, where the terminal had 62 points while typing.
+- With iPhone Duo half open and the fold across the screen, the terminal stays
+  above the fold and the controls begin under it. This has not run on a
+  folding device yet.
+- The session, what was written, hidden controls, the keyboard and an open
+  Terminal Options stay through a turn or a resize, also one that changes the
+  screen to two columns.
+- Fixed: a large iPhone on its side showed a white strip beside the terminal,
+  at the camera area.
+- On iPhone Duo's outer screen, Cancel and Add stay while a Mac is typed in.
+- More has Previous Pane and Next Pane, for where the pane bar is away.
+- Fixed: the key row kept its "more" mark over tab after a turn had made room
+  for every key, and shift-tab touched the row's end.
+- Fixed: "Always Dark" was hard to read in Terminal Options, the sheet sat over
+  the message field on iPad, and Done now looks the same in both sheets.
+- In two columns in light mode the title bar is light, so that the status bar
+  over the sidebar stays readable.
+- Building needs Xcode 27.1 or later.
+
 ## 0.3.0 (2026-12-28)
 
 A redesign of every screen. Pairing, keys, pinned host keys and the question

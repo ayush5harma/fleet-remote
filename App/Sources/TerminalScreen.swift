@@ -10,10 +10,18 @@ struct TerminalScreen: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @AppStorage(.coversTerminal) private var coversTerminal
     @AppStorage(TerminalAppearance.key) private var appearance = TerminalAppearance.dark
-    @State private var showsOptions = false
-    /// The keys and the message field, put away to read.
-    @State private var controlsAreHidden = false
-    @State private var keyboardIsUp = false
+    /// The column's height under the bars and the keyboard too, so that neither
+    /// changes what it decides.
+    @State private var height = 0.0
+    /// What an iPad window's own buttons take of the top left corner.
+    @State private var windowButtons = 0.0
+    /// Where a half-open fold lies across the screen, in the window's points.
+    @State private var fold: ClosedRange<Double>?
+    /// Where the safe area ends: above the keyboard or the home indicator.
+    @State private var safeBottom = 0.0
+    /// Where the column ends, under both.
+    @State private var columnBottom = 0.0
+    @State private var columnWidth = 0.0
     @Bindable var controller: TerminalController
 
     private var scheme: ColorScheme { appearance.scheme ?? systemScheme }
@@ -24,9 +32,16 @@ struct TerminalScreen: View {
             .navigationSubtitle(subtitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
-            .tracksKeyboard($keyboardIsUp)
-            .toolbarColorScheme(appearance.scheme, for: .navigationBar)
-            .sheet(isPresented: $showsOptions) { TerminalOptionsView(controller: controller) }
+            // A low window has no room for a title over a keyboard. The row of
+            // controls then puts the keyboard down, which brings the bar back.
+            .toolbarVisibility(hidesTopBar ? .hidden : .automatic, for: .navigationBar)
+            // Beside a sidebar the bar follows the system: a dark one turned the
+            // status bar white over the light sidebar too, app name and all
+            // (seen on an iPad in light mode).
+            .toolbarColorScheme(width == .compact ? appearance.scheme : nil, for: .navigationBar)
+            .sheet(isPresented: $controller.showsOptions) {
+                TerminalOptionsView(controller: controller, mayBeHalfHeight: width == .compact)
+            }
             // The states behind the pane bar and the quick replies.
             .task(id: controller.host.generation) { await controller.host.keepRefreshing() }
             .sensoryFeedback(trigger: controller.shownPane?.state, Self.feedback)
@@ -42,20 +57,71 @@ struct TerminalScreen: View {
     private var screen: some View {
         TerminalHost(controller: controller, dark: scheme == .dark, highContrast: contrast == .increased)
             .padding(.horizontal, 8)
+            // Without the bar the first line is under the screen's edge, or in
+            // a low iPad window under the window's own buttons.
+            .padding(.top, hidesTopBar ? max(4, windowButtons) : 0)
             .overlay(alignment: .top) { StatusBanner(controller: controller) }
             .overlay {
                 // iOS photographs the app when it leaves the screen, keeps the
                 // picture on disk and shows it to whoever opens the switcher.
                 if coversTerminal, scenePhase != .active { Cover().ignoresSafeArea() }
             }
-            .safeAreaBar(edge: .bottom) {
-                InputBar(controller: controller, isHidden: $controlsAreHidden, keyboardIsUp: keyboardIsUp)
-            }
+            .safeAreaBar(edge: .bottom) { controls }
             .background { shortcuts }
-            // Under the keyboard as well, whose corners are round, but not under
-            // a sidebar: that is translucent and would take its colour.
-            .background { Color(.terminalGround).ignoresSafeArea(edges: width == .compact ? .all : .vertical) }
+            .background {
+                Color.clear.onGeometryChange(for: Double.self) {
+                    $0.frame(in: .global).maxY
+                } action: { safeBottom = $0 }
+                .onGeometryChange(for: Double.self) { $0.size.width } action: { columnWidth = $0 }
+                // Asked of the frame inside the safe area, which a phone's
+                // round corners do not reach; a window's buttons do.
+                .onGeometryChange(for: Double.self) { $0.containerCornerInsets.topLeading.height } action: {
+                    windowButtons = $0
+                }
+            }
+            .background {
+                Color.clear
+                    .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
+                    .onGeometryChange(for: Double.self) { $0.frame(in: .global).maxY } action: { columnBottom = $0 }
+                    .readsFold($fold)
+                    .ignoresSafeArea()
+            }
+            // Under the keyboard as well, whose corners are round, and beside a
+            // camera area (a large iPhone on its side showed a white strip there).
+            // Not under a sidebar: that is translucent and would take its colour.
+            // Nor under the bar beside one, which the system colours.
+            .background { Color(.terminalGround).ignoresSafeArea(edges: width == .compact ? .all : [.bottom, .trailing]) }
             .environment(\.colorScheme, scheme)
+    }
+
+    /// Read off the safe area and not from the keyboard's notifications, which
+    /// a turn that made the screen anew could miss (seen on a Pro Max: two
+    /// rows of controls over the keyboard, and three lines of terminal). The
+    /// home indicator and the bar of a hardware keyboard are both lower.
+    private var keyboardIsUp: Bool { safeBottom > 0 && columnBottom - safeBottom > 120 }
+
+    /// Not while the controls are away: their row is what would put the
+    /// keyboard down.
+    private var hidesTopBar: Bool {
+        keyboardIsUp && !controller.controlsAreHidden
+            && ControlsLayout.isShort(height, covered: covered, width: columnWidth)
+    }
+
+    private var covered: Double { keyboardIsUp ? columnBottom - safeBottom : 0 }
+
+    /// With the fold half open and lying across the screen the terminal stays
+    /// above it and the controls begin under it.
+    private var controls: some View {
+        let under = fold.flatMap {
+            ControlsLayout.heightUnderFold(top: $0.lowerBound, bottom: $0.upperBound, in: safeBottom)
+        }
+        let crease = under == nil ? 0 : (fold.map { $0.upperBound - $0.lowerBound } ?? 0)
+        return InputBar(
+            controller: controller, isHidden: $controller.controlsAreHidden, keyboardIsUp: keyboardIsUp, height: height,
+            covered: covered
+        )
+        .padding(.top, crease)
+        .frame(minHeight: under.map { CGFloat($0) }, alignment: .top)
     }
 
     /// Only a change on this screen: a pane brought to the front already
@@ -83,17 +149,29 @@ struct TerminalScreen: View {
         Menu("More", systemImage: "ellipsis") {
             if !keyboardIsUp {
                 Button("Show Keyboard", systemImage: "keyboard") {
-                    controlsAreHidden = false
+                    controller.controlsAreHidden = false
                     controller.startTyping()
                 }
             }
             Button(
-                controlsAreHidden ? "Show Controls" : "Hide Controls",
-                systemImage: controlsAreHidden ? "chevron.up" : "chevron.down"
+                controller.controlsAreHidden ? "Show Controls" : "Hide Controls",
+                systemImage: controller.controlsAreHidden ? "chevron.up" : "chevron.down"
             ) {
                 toggleControls()
             }
-            Button("Terminal Options", systemImage: "textformat.size") { showsOptions = true }
+            // The pane bar gives way to the keyboard, and in a low narrow window
+            // to the answers, so the panes are here as well.
+            if let window = controller.window, window.panes.count > 1 {
+                Section {
+                    Button("Previous Pane", systemImage: "chevron.left") {
+                        controller.control(.select, pane: window.neighbour(-1))
+                    }
+                    Button("Next Pane", systemImage: "chevron.right") {
+                        controller.control(.select, pane: window.neighbour(1))
+                    }
+                }
+            }
+            Button("Terminal Options", systemImage: "textformat.size") { controller.showsOptions = true }
         }
         .accessibilityIdentifier("terminal-more")
     }
@@ -125,7 +203,7 @@ struct TerminalScreen: View {
     private var shortcuts: some View {
         ZStack {
             Button("Hide or Show Controls") { toggleControls() }.keyboardShortcut("\\", modifiers: .command)
-            Button("Terminal Options") { showsOptions = true }.keyboardShortcut(",", modifiers: .command)
+            Button("Terminal Options") { controller.showsOptions = true }.keyboardShortcut(",", modifiers: .command)
             Group {
                 Button("Show Previous Pane") { controller.control(.select, pane: controller.window?.neighbour(-1)) }
                     .keyboardShortcut("[", modifiers: .command)
@@ -143,10 +221,10 @@ struct TerminalScreen: View {
     /// Reading needs no keyboard. A hardware one covers nothing, so it keeps the
     /// terminal, and gets the message field back with the controls.
     private func toggleControls() {
-        controlsAreHidden.toggle()
+        controller.controlsAreHidden.toggle()
         if GCKeyboard.coalesced == nil {
-            if controlsAreHidden { controller.closeKeyboard() }
-        } else if !controlsAreHidden {
+            if controller.controlsAreHidden { controller.closeKeyboard() }
+        } else if !controller.controlsAreHidden {
             controller.startTyping()
         }
     }
@@ -161,6 +239,22 @@ struct TerminalScreen: View {
         case .open(let link): "Open \(link.host)?"
         case nil: ""
         }
+    }
+}
+
+extension View {
+    /// The fold of a half-open iPhone Duo where it lies across this view, with
+    /// its margins. Fully open it is not active, and nothing moves for it.
+    fileprivate func readsFold(_ fold: Binding<ClosedRange<Double>?>) -> some View {
+        onGeometryChange(for: ClosedRange<Double>?.self) { proxy in
+            guard #available(iOS 27.1, *),
+                let crease = proxy.reservedRegions(kind: .division).first(where: {
+                    $0.isActive && $0.frame.width > $0.frame.height
+                })
+            else { return nil }
+            let top = proxy.frame(in: .global).minY
+            return (top + crease.frame.minY)...(top + crease.frame.maxY)
+        } action: { fold.wrappedValue = $0 }
     }
 }
 
@@ -200,6 +294,7 @@ private struct TerminalHost: UIViewRepresentable {
             guard controller.view.superview !== self else { return }
             addSubview(controller.view)
             setNeedsLayout()
+            Task { [controller] in controller.giveKeyboardBack() }
         }
 
         override func layoutSubviews() {

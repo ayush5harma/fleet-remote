@@ -116,6 +116,98 @@ final class WalkthroughTests: XCTestCase {
         return pane
     }
 
+    /// A session stays open, with what was written in it, through every turn,
+    /// and on its side a phone keeps the terminal in sight. A fold as well,
+    /// where XCUITest can move the hinge: the simulator of Xcode 27.3 refuses,
+    /// so that step is asked for with TEST_RUNNER_FOLD=1.
+    func testTurningKeepsTheSession() throws {
+        // On its side, an iPad mini's form cannot be filled from here.
+        XCUIDevice.shared.orientation = .portrait
+        let row = try pair()
+        row.tap()
+        let composer = app.textViews["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 20))
+        composer.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        let draft = "half a message"
+        app.typeText(draft)
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let ways: [(String, UIDeviceOrientation)] =
+            isPad
+            ? [("left", .landscapeLeft), ("upside-down", .portraitUpsideDown), ("right", .landscapeRight), ("upright", .portrait)]
+            : [("left", .landscapeLeft), ("upright", .portrait), ("right", .landscapeRight), ("upright-again", .portrait)]
+        for (name, way) in ways {
+            XCUIDevice.shared.orientation = way
+            // A Pro Max on its side is a wide window, and the screen is new.
+            let back = expectation(for: NSPredicate { _, _ in MainActor.assumeIsolated { self.keyboardTakesRoom } }, evaluatedWith: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [back], timeout: 10), .completed, "the keyboard stays, \(name)")
+            try keepsTheSession(draft, "typing-\(name)")
+        }
+        // Without the keyboard, and with the keys out.
+        putsTheKeyboardDown()
+        app.buttons["keys-toggle"].tap()
+        XCTAssertTrue(app.buttons["key-Up"].waitForExistence(timeout: 5))
+        for (name, way) in ways {
+            XCUIDevice.shared.orientation = way
+            pause(1)
+            // The simulator counts XCUITest's typing as a hardware keyboard,
+            // and with one the app gives a new screen the focus.
+            if keyboardTakesRoom { putsTheKeyboardDown() }
+            try keepsTheSession(draft, "keys-\(name)")
+            XCTAssertTrue(app.buttons["key-Up"].exists, "the keys stay out, \(name)")
+        }
+        app.buttons["keys-toggle"].tap()
+        // A sheet of the terminal's stays open while the screen is made anew.
+        app.buttons["terminal-more"].tap()
+        let options = app.collectionViews.buttons["Terminal Options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5))
+        options.tap()
+        for (name, way) in ways {
+            XCUIDevice.shared.orientation = way
+            pause(1)
+            XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10), "Terminal Options stays open, \(name)")
+        }
+        app.buttons["Done"].tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        if values["FOLD"] != nil, #available(iOS 27.1, *), let hinge = XCUIDevice.shared.hinge {
+            for (name, angle) in [("open", CGFloat(3.14159)), ("half", 1.5708), ("closed", 0), ("open-again", 3.14159)] {
+                hinge.angle = angle
+                try keepsTheSession(draft, "fold-\(name)")
+            }
+        }
+    }
+
+    private func putsTheKeyboardDown() {
+        // Where the system stands its bars on end, the button is not in one.
+        let inRow = app.buttons["hide-keyboard"]
+        (inRow.exists ? inRow : app.buttons["Hide Keyboard"].firstMatch).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+    }
+
+    private func keepsTheSession(_ draft: String, _ name: String) throws {
+        let composer = app.textViews["composer"]
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "the session is open, \(name)")
+        XCTAssertEqual(composer.value as? String, draft, "what was written stays, \(name)")
+        try measure(into: "turns")
+        let terminal = app.descendants(matching: .any)["terminal"].firstMatch.frame
+        let window = app.windows.firstMatch.frame
+        let low = window.height < 500
+        print("\(name): window \(Int(window.width))x\(Int(window.height)), terminal \(Int(terminal.width))x\(Int(terminal.height))")
+        save("turn-\(name)")
+        if keyboardTakesRoom {
+            let above = app.keyboards.firstMatch.frame.minY - window.minY
+            // So is a wide window the keyboard leaves low: an iPad mini on
+            // its side.
+            if low || (above < 500 && terminal.width >= 544) {
+                XCTAssertTrue(app.buttons["hide-keyboard"].isHittable, "the row puts the keyboard down, \(name)")
+                XCTAssertGreaterThanOrEqual(terminal.height, above / 2, "half of what the keyboard leaves, \(name)")
+            }
+            XCTAssertTrue(app.buttons["composer-send"].isHittable, "Send is above the keyboard, \(name)")
+        } else if low {
+            XCTAssertGreaterThanOrEqual(terminal.height, window.height * 0.4, "two rows of controls, \(name)")
+        }
+    }
+
     /// Asked by tmux, the terminal view once answered that it had no rows, or
     /// one: large text over the keyboard leaves it no more. tmux 3.8 exits on
     /// that, and every session goes with it. Each look at the host here fails if
@@ -400,6 +492,9 @@ final class WalkthroughTests: XCTestCase {
     private func fill(_ field: String, _ text: String) {
         let element = app.textFields["field-\(field)"]
         XCTAssertTrue(element.waitForExistence(timeout: 10))
+        // On a large iPhone the keyboard begins over the field after the next.
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists, element.frame.maxY > keyboard.frame.minY - 50 { app.swipeUp(velocity: .slow) }
         element.tap()
         element.typeText(text)
     }
