@@ -16,6 +16,12 @@ struct ApprovalSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if let share = shareLeft {
+                    // The same time as in the bar above, seen without reading.
+                    ProgressView(value: share)
+                        .padding(.horizontal)
+                        .accessibilityHidden(true)
+                }
                 ScrollView {
                     content.padding()
                 }
@@ -35,7 +41,7 @@ struct ApprovalSheet: View {
                 }
                 answers
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color(.card))
             .navigationTitle(Text(verbatim: "sudo on \(item.hostName)"))
             .navigationBarTitleDisplayMode(.inline)
             .navigationSubtitle(others)
@@ -50,6 +56,7 @@ struct ApprovalSheet: View {
                     // second would push its neighbours.
                     Button("All That Wait", systemImage: "list.bullet") { center.showAll() }
                         .disabled(center.isBusy)
+                        .badge(waitingCount > 1 ? waitingCount : 0)
                         .accessibilityIdentifier("approval-all")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -61,7 +68,7 @@ struct ApprovalSheet: View {
         }
         .interactiveDismissDisabled()
         .presentationDetents([.large])
-        .presentationBackground(Color(.systemGroupedBackground))
+        .presentationBackground(Color(.card))
         // One request takes the place of another without a new sheet.
         .onAppear { AccessibilityNotification.ScreenChanged().post() }
         .sensoryFeedback(trigger: center.step) { _, step in
@@ -89,6 +96,14 @@ struct ApprovalSheet: View {
     private var hasExpired: Bool { item.hasExpired(at: now) }
 
     private var isWithdrawn: Bool { center.step == .withdrawn }
+
+    private var waitingCount: Int { center.queue.waiting(at: now).count }
+
+    /// What is left of the time the request gave itself.
+    private var shareLeft: Double? {
+        guard !isAnswered, let request = try? item.content.get(), request.expires > request.created else { return nil }
+        return min(Double(item.secondsLeft(at: now)) / Double(request.expires - request.created), 1)
+    }
 
     private var others: LocalizedStringKey {
         if let place = center.queue.place(at: now) { return place.of > 1 ? "\(place.number) of \(place.of)" : "" }
@@ -154,7 +169,7 @@ struct ApprovalSheet: View {
                 .frame(maxWidth: .infinity)
             if isOver {
                 Button { center.close(item) } label: { Text("Close").frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
                     .controlSize(.large)
             } else {
                 // Side by side where the words fit, for the thumb.
@@ -168,7 +183,6 @@ struct ApprovalSheet: View {
         .padding()
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
-        .background(.bar)
     }
 
     @ViewBuilder
@@ -176,7 +190,7 @@ struct ApprovalSheet: View {
         Button(role: .destructive) { center.deny(item) } label: {
             Label("Deny", systemImage: "xmark").lineLimit(1).fixedSize().frame(maxWidth: .infinity)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.glass)
         .controlSize(.large)
         // A second tap meant for the one before must not answer this one.
         .disabled(center.hasMovedOn && !hasSettled)
@@ -249,10 +263,10 @@ private struct RequestDetails: View {
 
     var body: some View {
         let warnings = request.warnings
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 14) {
             AskerCard(asker: asker, request: request)
             Text(verbatim: "\(what) as \(ApprovalWarning.quote(request.runsAs))?")
-                .font(.title2.bold())
+                .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             Warnings(warnings: warnings.filter { !$0.isAboutEnvironment })
             command
@@ -275,21 +289,25 @@ private struct RequestDetails: View {
 
     private var command: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(request.isTruncated ? "Command, not all of it" : "Command")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            RequestText(words: request.arguments, emptyIs: empty, style: .body)
+            if request.isTruncated {
+                Text("Command, not all of it")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            // The largest thing on the sheet, unless it is long.
+            RequestText(words: request.arguments, emptyIs: empty, style: request.arguments.joined().count <= 200 ? .title3 : .body)
                 .accessibilityIdentifier("approval-command")
-                .padding(14)
+                .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.terminalGround), in: .rect(cornerRadius: 16))
+                .background(Color(.terminalGround), in: .rect(cornerRadius: 18))
+                .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color.accentColor, lineWidth: 1.5) }
                 // The terminal's own colours, and always its dark ones.
                 .environment(\.colorScheme, .dark)
         }
     }
 
     private var facts: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Fact(title: request.editedFiles == nil ? "Runs as" : "Edits as", value: request.runsAs)
             if let group = request.runsInGroup { Fact(title: "In the group", value: group) }
             Fact(title: "Mac user", value: "\(request.user) (\(request.uid))")
@@ -303,24 +321,27 @@ private struct RequestDetails: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
+        .background(Color(.cardRaised), in: .rect(cornerRadius: 18))
     }
 
     @ViewBuilder
     private func environment(_ warning: ApprovalWarning?) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Environment").font(.headline).accessibilityAddTraits(.isHeader)
-            if let warning { Warnings(warnings: [warning], isLookedUp: request.isLookedUp) }
-            if !request.environment.isEmpty {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(request.environment, id: \.name) { Fact(title: $0.name, value: $0.value, isCode: true, emptyIs: empty) }
+        if warning == nil, request.environment.isEmpty {
+            Text("Whoever ran sudo had none of EDITOR, VISUAL, SUDO_EDITOR and PATH set, and no HOME but the account's own.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Environment").font(.headline).accessibilityAddTraits(.isHeader)
+                if let warning { Warnings(warnings: [warning], isLookedUp: request.isLookedUp) }
+                if !request.environment.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(request.environment, id: \.name) { Fact(title: $0.name, value: $0.value, isCode: true, emptyIs: empty) }
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.cardRaised), in: .rect(cornerRadius: 18))
                 }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
-            } else {
-                Text("Whoever ran sudo had none of EDITOR, VISUAL, SUDO_EDITOR and PATH set, and no HOME but the account's own.")
-                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -601,7 +622,7 @@ extension ApprovalWarning {
         return flat.count <= 100 ? flat : "\(flat.prefix(60))… (\(flat.count) characters, all of them in the command below)"
     }
 
-    fileprivate var title: String {
+    var title: String {
         switch self {
         case .truncated: "Not all of it is shown"
         case .hiddenVariables: "Passes on variables you cannot see"
