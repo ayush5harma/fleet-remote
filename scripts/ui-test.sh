@@ -22,7 +22,9 @@ esac
 mkdir -p "$shots"
 shots=$(cd "$shots" && pwd)
 
-export FLEET_REMOTE_TEST_SOCKET=fleetremote-ui
+# A tmux server of this run's own: with one name for all runs, a second run
+# failed on the first one's sessions and its cleanup killed them.
+export FLEET_REMOTE_TEST_SOCKET=fleetremote-ui-$$
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/fleetremote-ui.XXXXXX")
 tm() { env -u TMUX tmux -u -L "$FLEET_REMOTE_TEST_SOCKET" "$@"; }
 finish() {
