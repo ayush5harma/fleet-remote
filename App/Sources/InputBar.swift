@@ -51,14 +51,15 @@ private struct QuickReplies: View {
 
 private struct KeyRow: View {
     let controller: TerminalController
-    @ScaledMetric(relativeTo: .callout) private var keyWidth = 37
+    /// As wide as a letter on the keyboard below, so that all but the paste
+    /// button fit on a phone.
+    @ScaledMetric(relativeTo: .callout) private var keyWidth = 31
+    @State private var hasMore = false
 
     var body: some View {
         HStack(spacing: 0) {
             modeButton
             Divider().frame(height: 24)
-            // Narrow enough that a phone shows the first eight and the start of
-            // the ninth, which says that there are more.
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     key("esc", "Escape", .escape)
@@ -77,6 +78,18 @@ private struct KeyRow: View {
             }
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onScrollGeometryChange(for: Bool.self) {
+                $0.contentOffset.x + $0.containerSize.width < $0.contentSize.width - 4
+            } action: { hasMore = $1 }
+            // The row can end right after a key, and then nothing would say
+            // that it goes on.
+            .mask {
+                HStack(spacing: 0) {
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: hasMore ? 28 : 0)
+                }
+            }
             .disabled(controller.phase != .live)
         }
         .font(.callout.weight(.medium))
@@ -91,7 +104,7 @@ private struct KeyRow: View {
         return Button {
             controller.choose(composes ? .keys : .composer)
         } label: {
-            Image(systemName: composes ? "apple.terminal" : "text.bubble").frame(width: 48, height: 44).contentShape(.rect)
+            Image(systemName: composes ? "apple.terminal" : "text.bubble").frame(width: 44, height: 44).contentShape(.rect)
         }
         .accessibilityLabel(composes ? "Type Keys Directly" : "Write a Message")
         .accessibilityIdentifier("input-mode")
@@ -136,7 +149,7 @@ private struct KeyRow: View {
     }
 
     private func shape(_ label: some View) -> some View {
-        label.lineLimit(1).fixedSize().padding(.horizontal, 4).frame(minWidth: keyWidth, minHeight: 44).contentShape(.rect)
+        label.lineLimit(1).fixedSize().padding(.horizontal, 3).frame(minWidth: keyWidth, minHeight: 44).contentShape(.rect)
     }
 }
 
@@ -213,6 +226,7 @@ private struct ComposerField: UIViewRepresentable {
         field.delegate = context.coordinator
         field.send = { [weak controller] in controller?.sendDraft() }
         field.text = text
+        field.selectedRange = NSRange(location: text.utf16.count, length: 0)
         field.font = .preferredFont(forTextStyle: .body)
         field.adjustsFontForContentSizeCategory = true
         field.textColor = .white
@@ -231,7 +245,11 @@ private struct ComposerField: UIViewRepresentable {
         context.coordinator.parent = self
         // Setting it while it is the same would end a dictation or a marked
         // text in progress.
-        if field.text != text { field.text = text }
+        if field.text != text {
+            field.text = text
+            // A message taken up again goes on at its end.
+            field.selectedRange = NSRange(location: field.text.utf16.count, length: 0)
+        }
         // A command starts with a small letter.
         let capitals: UITextAutocapitalizationType = controller.shownPane?.runsAgent == false ? .none : .sentences
         if field.autocapitalizationType != capitals { field.autocapitalizationType = capitals }
