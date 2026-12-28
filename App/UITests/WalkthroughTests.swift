@@ -37,8 +37,9 @@ final class WalkthroughTests: XCTestCase {
             pane.tap()
         }
 
-        // The pane waits, so esc is among the quick replies and nowhere else.
-        let escape = app.buttons["reply-esc"]
+        // The pane waits, so esc is among the quick replies. A low window has no
+        // room for those over its keyboard, and esc is a key there.
+        let escape = app.buttons.matching(NSPredicate(format: "identifier IN {'reply-esc', 'key-Escape'}")).firstMatch
         XCTAssertTrue(escape.waitForExistence(timeout: 10))
         waitUntilEnabled(escape)
         pause(1)
@@ -89,6 +90,11 @@ final class WalkthroughTests: XCTestCase {
         save("reconnecting")
         XCTAssertTrue(lost.waitForNonExistence(timeout: 40))
         waitUntilEnabled(escape)
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // The list beside it says so too, without waiting out its own pause.
+            let connected = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Connected'")).firstMatch
+            XCTAssertTrue(connected.waitForExistence(timeout: 5), "the list is back with the terminal")
+        }
         pause(1)
         if !app.keyboards.firstMatch.exists { showKeyboard() }
         app.typeText("echo again-$((8*8))\n")
@@ -424,9 +430,7 @@ final class WalkthroughTests: XCTestCase {
         // The keyboard would cover the corner that the window is resized by, and
         // a new layout brings it up again.
         func hideKeyboard() {
-            guard app.keyboards.firstMatch.exists else { return }
-            app.navigationBars.buttons["Hide Keyboard"].firstMatch.tap()
-            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+            if app.keyboards.firstMatch.exists { putsTheKeyboardDown() }
         }
         func drag(by distance: CGFloat) {
             hideKeyboard()

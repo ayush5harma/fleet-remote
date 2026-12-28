@@ -234,6 +234,8 @@ final class TerminalController {
                 attempt = 0
                 phase = .live
                 DevelopmentLog.note("Terminal attached")
+                // The list may still be waiting before it tries once more.
+                host.askSoonIfUnreachable()
                 try await relay(terminal)
                 guard !Task.isCancelled else { return }
                 phase = .ended(

@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-29)
+
+If you approved `sudo` with a test build of this version, put this one on the
+phone before you update fleet on the Mac. The older builds refuse what the newer
+fleet sends.
 
 - Approve a waiting `sudo` on a Mac with Face ID, one command at a time, where
   fleet's phone approval is on. It shows the whole request and warns about what
@@ -14,6 +18,8 @@
 - A request that was stopped at the Mac says so and loses its buttons.
 - Fixed: a Mac added by a link while another Mac's page was open stayed at
   Connecting until you went back.
+- Fixed: after a lost connection the list beside the terminal on iPad could say
+  "refused" for up to a minute more, while the terminal was back.
 
 Layout in every orientation, and on iPhone Duo:
 

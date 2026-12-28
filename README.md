@@ -111,27 +111,27 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 
 ## What was tested
 
-Version 0.3.0, on 28 December 2026, against one Mac with fleet's `phone-access`, over Tailscale and with shells in the panes.
+Version 0.4.0, on 28 and 29 December 2026, against one Mac with fleet's `phone-access`, over Tailscale and with shells in the panes.
 
-**On a real iPhone and a real iPad:**
+**On a real iPad:**
 
-- updating from 0.2.0: the paired Mac and the device's key stay
-- the lists with what needs you first, zooming out and in, the next and previous pane, a message, the quick replies and the keys
-- every orientation the device turns to, with the keyboard down and up, and light and dark
-- the Mac's layout coming back: after going back on the iPhone, after another app and after closing the app on the iPad
-- on the iPad, a narrow window made wide again with a session open
+- updating from 0.3.0: the paired Mac and the device's key stay
+- the list with what needs you first, zooming out and in, the next and previous pane, a message, the quick replies, the keys and typing straight into the terminal
+- all four orientations, with the keyboard down and up
+- the page for approving `sudo`, up to making a key
+- the Mac's layout coming back after going to another app
+
+**On a real iPhone:** approving real `sudo` commands with Face ID, also two that waited at the same time. That was a build from just before the new layout, which is installed there and has not been tried.
+
+**On both with 0.3.0, not again since:** light and dark, every orientation of the iPhone, a narrow iPad window made wide again with a session open, and the Mac's layout coming back after going back or closing the app.
 
 **With 0.1.0 or 0.2.0, not again since:** pairing, by the code on the iPhone and by a link on the iPad, and on the iPhone the screen for a key the Mac does not accept yet.
 
-**Only in the simulator:** attaching again after the network drops, and the terminal at every text size with the keyboard up, which must not end tmux.
-
-**Approving sudo:** one real `sudo` was approved with Face ID on an iPhone. All the rest, such as several requests, one that is stopped at the Mac and how listening goes on, has been seen only in the simulator with Face ID simulated, against stand-ins for the Mac and against the code of its own module. What iOS says after a change of Face ID is untested.
+**Only in the simulator:** attaching again after the network drops, the terminal at every text size with the keyboard up, which must not end tmux, and iPhone Duo. Of approving `sudo`, with Face ID simulated: requests from two Macs, one that is stopped at the Mac, how listening goes on, and answers checked by the code of fleet's own module.
 
 **Only in automated tests:** a changed host key, and a host without `phone-access`.
 
-**Not at all:** NetBird from device to device, dictation, a hardware keyboard, and a Linux host. Messages were sent to shells, not yet to a running Claude Code.
-
-**The layout for every orientation and iPhone Duo, on a device:** nothing yet. It has run in simulators only, and iPhone Duo's half-open layout has not run anywhere: the simulator refuses to move the hinge from a test.
+**Not at all:** iPhone Duo folded half open, since the simulator refuses to move the hinge from a test and no such device was at hand. What iOS says after a change of Face ID, NetBird from device to device, dictation, a hardware keyboard, and a Linux host. Messages were sent to shells, not yet to a running Claude Code.
 
 ## More
 
