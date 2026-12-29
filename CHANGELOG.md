@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 (2026-12-29)
+
+- A session shows whose agent runs in it: Claude's logo for Claude Code, and
+  OpenAI's for Codex and ChatGPT. The state's shape moves to the line beside it.
+  Everything else keeps the shape it had.
+
 ## 0.5.0 (2026-12-29)
 
 - The first screen is one list of the sessions on every Mac: the ones that need

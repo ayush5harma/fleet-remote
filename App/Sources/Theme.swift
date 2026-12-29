@@ -55,6 +55,33 @@ struct StateSymbol: View {
     }
 }
 
+/// The logo of the agent in a pane, as its company publishes it: the file is not
+/// recoloured, cropped or animated, which their rules ask for.
+struct AgentLogo: View {
+    @ScaledMetric(relativeTo: .body) private var scaled = 24
+    @ScaledMetric(relativeTo: .body) private var capMiddle = 6
+    let brand: AgentBrand
+
+    /// The widest a logo gets, so that large text keeps the row.
+    static let widest: CGFloat = 36
+
+    var body: some View {
+        let size = min(scaled, Self.widest)
+        Image(brand == .claude ? .claudeSpark : .openAIBlossom)
+            .resizable()
+            .scaledToFit()
+            // OpenAI's file has its clear space around the symbol, 0.56 of the
+            // width: drawn larger, the two logos look the same size, and the
+            // space lies in the row's own margins.
+            .frame(width: brand == .claude ? size : size / 0.56, height: brand == .claude ? size : size / 0.56)
+            .frame(width: size, height: size)
+            // Beside a line of text, on the middle of its capitals.
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + min(capMiddle, 14) }
+            .accessibilityLabel(brand == .claude ? "Claude" : "OpenAI")
+            .accessibilityIdentifier("logo-\(brand.rawValue)")
+    }
+}
+
 /// How long ago a pane's window last printed something, which is the only time
 /// the host reports. For a pane that waits, that is about how long it has.
 struct LastOutput: View {

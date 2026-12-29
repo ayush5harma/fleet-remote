@@ -139,4 +139,6 @@ Version 0.5.0, on 29 December 2026.
 
 [How the app and the host talk](docs/pairing.md) · [Dependencies](docs/dependencies.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
-MIT licence. Not affiliated with Anthropic, OpenAI, Google, Tailscale or NetBird.
+MIT licence. Not affiliated with, endorsed or sponsored by Anthropic, OpenAI, Google, Tailscale or NetBird.
+
+The Claude logo belongs to Anthropic, and the OpenAI logo to OpenAI. The app shows them, unchanged from each company's own files, only to say which agent runs in a session. They are not covered by the MIT licence; if you make your own version of the app, their owners' rules apply to you.
