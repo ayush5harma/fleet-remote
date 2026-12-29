@@ -193,10 +193,13 @@ private struct NeedCard: View {
                 model.open(item)
             } label: {
                 VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        TitleLine(title: item.pane.rowTitle, date: item.pane.activity, weight: .semibold)
-                        Text(place).font(.footnote).foregroundStyle(.secondary)
-                        if let step = item.pane.planStep { PlanBar(step: step) }
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        if let brand = item.pane.brand { AgentLogo(brand: brand) }
+                        VStack(alignment: .leading, spacing: 2) {
+                            TitleLine(title: item.pane.rowTitle, date: item.pane.activity, weight: .semibold)
+                            Text(place).font(.footnote).foregroundStyle(.secondary)
+                            if let step = item.pane.planStep { PlanBar(step: step) }
+                        }
                     }
                     if let screen { excerpt(screen) }
                 }
@@ -367,16 +370,34 @@ private struct RowGroup<Row: View>: View {
     }
 }
 
-/// The state's shape, which large text leaves to the words.
+/// The agent's logo, or the state's shape for everything else. Large text leaves
+/// the shape to the words; a logo says what no word in the row does.
 private struct RowSymbol: View {
-    @ScaledMetric(relativeTo: .body) private var width = 22
-    let state: PaneState
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var width = 24
+    let pane: RemotePane
 
     var body: some View {
-        StateSymbol(state: state)
-            .font(.body.weight(.medium))
-            .foregroundStyle(state.color)
-            .frame(width: width)
+        if let brand = pane.brand {
+            AgentLogo(brand: brand)
+        } else if !typeSize.isAccessibilitySize {
+            StateSymbol(state: pane.state)
+                .font(.body.weight(.medium))
+                .foregroundStyle(pane.state.color)
+                .frame(width: width)
+        }
+    }
+}
+
+/// The state's shape in a row whose first place the logo has. Nothing for a
+/// state that is not known.
+private struct SmallState: View {
+    let pane: RemotePane
+
+    var body: some View {
+        if pane.brand != nil, pane.state != .unknown {
+            StateSymbol(state: pane.state).font(.footnote.weight(.semibold)).foregroundStyle(pane.state.color)
+        }
     }
 }
 
@@ -387,13 +408,16 @@ private struct WorkingRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            if !typeSize.isAccessibilitySize { RowSymbol(state: item.pane.state) }
+            RowSymbol(pane: item.pane)
             VStack(alignment: .leading, spacing: 2) {
                 TitleLine(title: item.pane.rowTitle, date: item.pane.activity)
-                Text([item.hostName, item.pane.stepName ?? item.pane.command].filter { !$0.isEmpty }.joined(separator: " · "))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    SmallState(pane: item.pane)
+                    Text([item.hostName, item.pane.stepName ?? item.pane.command].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                }
                 if let step = item.pane.planStep { PlanBar(step: step) }
             }
         }
@@ -413,7 +437,7 @@ private struct QuietRow: View {
     var body: some View {
         let large = typeSize.isAccessibilitySize
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            if !large { RowSymbol(state: item.pane.state) }
+            RowSymbol(pane: item.pane)
             let layout =
                 large
                 ? AnyLayout(VStackLayout(alignment: .leading))
@@ -428,6 +452,7 @@ private struct QuietRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(large ? nil : 1)
                 if !large { Spacer(minLength: 0) }
+                SmallState(pane: item.pane)
                 if let date = item.pane.activity {
                     LastOutput(date: date, width: .abbreviated).font(.subheadline).foregroundStyle(.secondary)
                 }

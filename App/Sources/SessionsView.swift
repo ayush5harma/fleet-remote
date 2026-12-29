@@ -128,7 +128,9 @@ struct PaneRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            if showsState {
+            if let brand = pane.brand {
+                AgentLogo(brand: brand)
+            } else if showsState {
                 StateSymbol(state: pane.state)
                     .font(.body.weight(.medium))
                     .foregroundStyle(pane.state.color)

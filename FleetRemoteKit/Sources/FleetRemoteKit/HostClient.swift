@@ -59,6 +59,27 @@ public actor HostClient {
     public var network: NetworkKind? { current?.address.network }
 
     public func sessions() async throws -> SessionListing {
+        await namingAgents(in: try await list())
+    }
+
+    /// Asks once more only when a pane runs Node or Python. Without an answer
+    /// the list stands as it is: it lacks a logo, not a session.
+    private func namingAgents(in listing: SessionListing) async -> SessionListing {
+        let panes: [RemotePane] = listing.panes
+        guard let link = current, panes.contains(where: { AgentBrand.isInterpreter($0.command) }) else { return listing }
+        let command = HostContract.findAgents(socket: host.tmuxSocket)
+        guard let result = try? await withTimeout(commandTimeout, operation: { try await link.connection.run(command) }), result.status == 0
+        else { return listing }
+        let agents = HostContract.parseAgents(String(decoding: result.output, as: UTF8.self))
+        return SessionListing(
+            source: listing.source, hostName: listing.hostName,
+            panes: panes.map { pane in
+                guard AgentBrand.isInterpreter(pane.command), let agent = agents[pane.id] else { return pane }
+                return pane.running(agent)
+            })
+    }
+
+    private func list() async throws -> SessionListing {
         if !lacksPhoneAccess {
             let result = try await run(HostContract.listWithPhoneAccess())
             if result.status == 0 { return try HostContract.decodeSessions(result.output) }

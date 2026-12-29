@@ -141,17 +141,27 @@ public struct RemotePane: Identifiable, Hashable, Sendable {
         self.width = width
         self.height = height
 
-        let parts = PlanStep.split(self.title)
+        // The logo says whose session it is. The star an agent starts its title
+        // with is also an emoji, which iOS draws as a green square.
+        let told = AgentBrand(command: self.command) == nil ? self.title : AgentBrand.withoutMark(self.title)
+        let parts = PlanStep.split(told)
         planStep = parts?.step
         let shown = parts.map { [$0.rest, $0.step.name].filter { !$0.isEmpty }.joined(separator: ": ") }
         displayTitle =
-            [shown ?? self.title, self.windowName, self.sessionName]
+            [shown ?? told, self.windowName, self.sessionName]
             .map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? id
         if let parts, !parts.rest.isEmpty, !parts.step.name.isEmpty {
             (rowTitle, stepName) = (parts.rest, parts.step.name)
         } else {
             (rowTitle, stepName) = (displayTitle, nil)
         }
+    }
+
+    func running(_ command: String) -> RemotePane {
+        RemotePane(
+            id: id, sessionName: sessionName, sessionAttached: sessionAttached, windowIndex: windowIndex,
+            windowName: windowName, title: title, command: command, state: state, activity: activity, width: width,
+            height: height)
     }
 
     /// tmux ids are `%` and digits. Anything else is never put in a command.
