@@ -1,3 +1,5 @@
+import Foundation
+
 /// Whose agent runs in a pane, as far as the program's name says it for sure. A
 /// logo on the wrong session would be worse than none.
 public enum AgentBrand: String, Hashable, Sendable, CaseIterable {
@@ -21,6 +23,19 @@ public enum AgentBrand: String, Hashable, Sendable, CaseIterable {
                 return nil
             }
         }
+    }
+
+    /// The title without the star or the turning dots an agent begins it with.
+    /// Only with a space after them, so that no word loses its first character.
+    static func withoutMark(_ title: String) -> String {
+        let scalars = title.unicodeScalars
+        guard let first = scalars.first,
+            "\u{2722}\u{2733}\u{2736}\u{273B}\u{273D}".unicodeScalars.contains(first) || ("\u{2800}"..."\u{28FF}").contains(first)
+        else { return title }
+        // A star can be followed by the sign that asks for an emoji, or for none.
+        let rest = scalars.dropFirst().drop { $0 == "\u{FE0E}" || $0 == "\u{FE0F}" }
+        guard rest.isEmpty || rest.first == " " else { return title }
+        return String(String.UnicodeScalarView(rest)).trimmingCharacters(in: .whitespaces)
     }
 
     private static func isVersion(_ name: String) -> Bool {

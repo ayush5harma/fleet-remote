@@ -5,6 +5,8 @@
 - A session shows whose agent runs in it: Claude's logo for Claude Code, and
   OpenAI's for Codex and ChatGPT. The state's shape moves to the line beside it.
   Everything else keeps the shape it had.
+- The star that Claude Code starts its title with, a green square on iOS, is gone
+  from the names.
 
 ## 0.5.0 (2026-12-29)
 
