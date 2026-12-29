@@ -116,7 +116,7 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 
 ## What was tested
 
-Version 0.6.0, on 29 December 2026, on a real iPad: updating from 0.5.0 keeps the paired Macs, and the list shows the right logo for a Claude, a Codex and a shell pane, in dark mode and landscape. It was installed on a real iPhone, but not looked at there. Light mode and large text were not looked at with the logos.
+Version 0.6.0, on 29 December 2026, on a real iPad: updating from 0.5.0 keeps the paired Macs, and the list shows the right logo for each agent, in landscape and dark mode; in light mode only Claude's was looked at. Claude Code was real; the others were throwaway programs with the agents' names, Gemini and Aider as a Node and a Python script. It was installed on a real iPhone, but not looked at there. Large text was not looked at with the logos.
 
 Everything below was tested with version 0.5.0, on the same day.
 

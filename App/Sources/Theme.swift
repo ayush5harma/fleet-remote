@@ -85,7 +85,7 @@ struct AgentLogo: View {
         }
         .frame(width: size, height: size)
         // Beside a line of text, on the middle of its capitals.
-        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + min(capMiddle, 14) }
+        .alignmentGuide(.firstTextBaseline) { [middle = min(capMiddle, 14)] in $0[VerticalAlignment.center] + middle }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(brand.name)
         .accessibilityIdentifier("logo-\(brand.rawValue)")
