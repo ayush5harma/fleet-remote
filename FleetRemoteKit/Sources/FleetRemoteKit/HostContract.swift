@@ -19,6 +19,23 @@ public enum HostContract {
         )
     }
 
+    /// Which agent runs in each pane whose program is Node or Python.
+    static func findAgents(socket: String?) -> String {
+        shell(
+            "{ \(tmux(socket)) list-panes -a -F \(quote("P #{pane_tty} #{pane_id}")); "
+                + "ps -ax -o tty= -o stat= -o args=; } 2>/dev/null | awk \(quote(AgentBrand.finder))")
+    }
+
+    static func parseAgents(_ text: String) -> [RemotePane.ID: String] {
+        var agents = [RemotePane.ID: String]()
+        for line in text.split(whereSeparator: \.isNewline) {
+            let words = line.split(separator: " ").map(String.init)
+            guard words.count == 2, RemotePane.isValidID(words[0]), AgentBrand(command: words[1]) != nil else { continue }
+            agents[words[0]] = words[1]
+        }
+        return agents
+    }
+
     static func attachWithPhoneAccess(_ pane: String, fullScreen: Bool) -> String {
         attach(pane, running: "phone-access attach \(quote(pane))", fullScreen: fullScreen, socket: nil)
     }

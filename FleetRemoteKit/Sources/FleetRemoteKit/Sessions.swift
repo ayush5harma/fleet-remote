@@ -157,6 +157,13 @@ public struct RemotePane: Identifiable, Hashable, Sendable {
         }
     }
 
+    func running(_ command: String) -> RemotePane {
+        RemotePane(
+            id: id, sessionName: sessionName, sessionAttached: sessionAttached, windowIndex: windowIndex,
+            windowName: windowName, title: title, command: command, state: state, activity: activity, width: width,
+            height: height)
+    }
+
     /// tmux ids are `%` and digits. Anything else is never put in a command.
     public static func isValidID(_ id: String) -> Bool {
         id.hasPrefix("%") && (2...12).contains(id.utf8.count)

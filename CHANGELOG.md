@@ -2,9 +2,12 @@
 
 ## 0.6.0 (2026-12-29)
 
-- A session shows whose agent runs in it: Claude's logo for Claude Code, and
-  OpenAI's for Codex and ChatGPT. The state's shape moves to the line beside it.
+- A session shows whose agent runs in it, by its maker's logo: Claude Code, Codex and
+  ChatGPT, Antigravity, Gemini, GitHub Copilot, Cursor, OpenCode, Amp, Droid, Goose,
+  Kiro, Mistral Vibe, Qwen Code, Cline, Crush and Aider. Grok, Kimi, Auggie, Junie and
+  OpenHands get a badge with letters. The state's shape moves to the line beside it.
   Everything else keeps the shape it had.
+- Agents that are Node or Python scripts are recognised too.
 - The star that Claude Code starts its title with, a green square on iOS, is gone
   from the names.
 

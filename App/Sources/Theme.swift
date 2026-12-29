@@ -67,18 +67,50 @@ struct AgentLogo: View {
 
     var body: some View {
         let size = min(scaled, Self.widest)
-        Image(brand == .claude ? .claudeSpark : .openAIBlossom)
-            .resizable()
-            .scaledToFit()
-            // OpenAI's file has its clear space around the symbol, 0.56 of the
-            // width: drawn larger, the two logos look the same size, and the
-            // space lies in the row's own margins.
-            .frame(width: brand == .claude ? size : size / 0.56, height: brand == .claude ? size : size / 0.56)
-            .frame(width: size, height: size)
-            // Beside a line of text, on the middle of its capitals.
-            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + min(capMiddle, 14) }
-            .accessibilityLabel(brand == .claude ? "Claude" : "OpenAI")
-            .accessibilityIdentifier("logo-\(brand.rawValue)")
+        Group {
+            if let letters = brand.letters {
+                // Clearly not a logo: the app's own type on the app's own tile.
+                Text(letters)
+                    .font(.system(size: size * 0.46, weight: .bold, design: .rounded))
+                    .foregroundStyle(.primary)
+                    .frame(width: size, height: size)
+                    .background(.quaternary, in: .rect(cornerRadius: size * 0.24, style: .continuous))
+            } else if let image {
+                // OpenAI's file has its clear space around the symbol, 0.56 of
+                // the width: drawn larger, the logos look the same size, and
+                // the space lies in the row's own margins.
+                let side = brand == .openAI ? size / 0.56 : size
+                Image(image).resizable().scaledToFit().frame(width: side, height: side)
+            }
+        }
+        .frame(width: size, height: size)
+        // Beside a line of text, on the middle of its capitals.
+        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + min(capMiddle, 14) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(brand.name)
+        .accessibilityIdentifier("logo-\(brand.rawValue)")
+    }
+
+    private var image: ImageResource? {
+        switch brand {
+        case .claude: .claudeSpark
+        case .openAI: .openAIBlossom
+        case .antigravity: .agentAntigravity
+        case .gemini: .agentGemini
+        case .copilot: .agentCopilot
+        case .cursor: .agentCursor
+        case .openCode: .agentOpenCode
+        case .amp: .agentAmp
+        case .droid: .agentDroid
+        case .goose: .agentGoose
+        case .kiro: .agentKiro
+        case .mistral: .agentMistral
+        case .qwen: .agentQwen
+        case .cline: .agentCline
+        case .crush: .agentCrush
+        case .aider: .agentAider
+        case .grok, .kimi, .auggie, .junie, .openHands: nil
+        }
     }
 }
 

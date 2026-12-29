@@ -17,6 +17,7 @@ This is early software: one real iPhone, one real iPad and one real Mac, over Ta
 ## What it does
 
 - Lists the tmux sessions of all your Macs on one screen, the ones that need you first, then working, then done, each with how long ago it last printed.
+- Marks each session with the logo of the agent in it: Claude Code, Codex, Antigravity, Gemini, Copilot, Cursor, OpenCode and [more](docs/logos.md).
 - Shows how far a working agent is when its pane title carries its plan, such as `4/6 Run tests`: a bar and **4 of 6** under its name.
 - Shows what a waiting session asks right there, and answers it with one tap: 1, 2, 3, y, n or esc. Nothing is sent if its screen changed in the meantime.
 - Opens one full screen, even when its window is split. A strip shows every pane's state; one tap moves to another or shows them all, and one more leads to the next session that waits, on any Mac.
@@ -115,7 +116,9 @@ The first time, iOS may ask you to turn on **Settings > Privacy & Security > Dev
 
 ## What was tested
 
-Version 0.5.0, on 29 December 2026.
+Version 0.6.0, on 29 December 2026, on a real iPad: updating from 0.5.0 keeps the paired Macs, and the list shows the right logo for a Claude, a Codex and a shell pane, in dark mode and landscape. It was installed on a real iPhone, but not looked at there. Light mode and large text were not looked at with the logos.
+
+Everything below was tested with version 0.5.0, on the same day.
 
 **On a real iPad**, with the build before the released one, which differs from it by one line of the list's subtitle. Against one Mac with fleet's `phone-access`, over Tailscale, with throwaway shells that asked numbered questions:
 
@@ -141,4 +144,4 @@ Version 0.5.0, on 29 December 2026.
 
 MIT licence. Not affiliated with, endorsed or sponsored by Anthropic, OpenAI, Google, Tailscale or NetBird.
 
-The Claude logo belongs to Anthropic, and the OpenAI logo to OpenAI. The app shows them, unchanged from each company's own files, only to say which agent runs in a session. They are not covered by the MIT licence; if you make your own version of the app, their owners' rules apply to you.
+The logos of the agents belong to their makers. The app shows them, as their makers publish them, only to say which agent runs in a session. They are not covered by the MIT licence; if you make your own version of the app, their owners' rules apply to you. [Where each one comes from](docs/logos.md).
