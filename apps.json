@@ -27,6 +27,16 @@
       },
       "versions": [
         {
+          "version": "0.6.0",
+          "buildVersion": "9",
+          "size": 5852113,
+          "sha256": "e8b5c5085cf8cd569ffd4029fdd2c659456f5915b59451adde7400d5ae5b4bba",
+          "minOSVersion": "26.0",
+          "date": "2026-12-29T18:00:08Z",
+          "downloadURL": "https://github.com/ayush5harma/fleet-remote/releases/download/v0.6.0/Fleet-Remote-0.6.0.ipa",
+          "localizedDescription": "Each session shows the logo of the agent that runs in it: Claude Code, Codex, Antigravity, Gemini, Copilot, Cursor, OpenCode and more. Agents that are Node or Python scripts are recognised too. The green square is gone from the names."
+        },
+        {
           "version": "0.5.0",
           "buildVersion": "8",
           "size": 5220493,
